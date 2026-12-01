@@ -105,6 +105,9 @@ export class StreamingExpressSession {
   }
 
   private validateNewMessagesIncremental(): string | null {
+    if (this.surfaceIdSet.size > A2UI_LIMITS.maxSurfacesPerCall) {
+      return `Exceeded maximum surfaces per call (${A2UI_LIMITS.maxSurfacesPerCall}).`
+    }
     if (this.validatedMessageCount > this.messages.length) {
       this.resetIncrementalValidation()
     }
@@ -325,7 +328,7 @@ export class StreamingExpressSession {
         }
       }
     }
-    if (!this.streamRejected && this.messages.length > 0) {
+    if (this.messages.length > 0) {
       const limitErr = this.validateNewMessagesIncremental()
       if (limitErr !== null) {
         this.messages = []

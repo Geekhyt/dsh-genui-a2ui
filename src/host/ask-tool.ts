@@ -2,6 +2,7 @@ import { A2uiError, type AgentToRendererMessage } from '@a2ui/agent'
 import { z } from 'zod'
 import {
   collectMessageComponents,
+  computeAskUiToken,
   getCreateSurfaceDataModel,
   getUpdateDataModelPayload,
   isPlainRecord,
@@ -226,7 +227,10 @@ interface PendingEntry {
   readonly callId: string
   readonly defaultSurfaceId: string
   readonly allowedSurfaceIds: ReadonlySet<string> | null
+  readonly expectedToken: string | undefined
+  readonly supersededPrior: boolean
   readonly obscuredPointers: ReadonlySet<string>
+  readonly obscuredPointersBySurface: ReadonlyMap<string, ReadonlySet<string>> | null
   readonly obscuredContextPointers: ReadonlySet<string>
   resolve(settlement: AskSettlement): void
   reject(error: Error): void
@@ -288,9 +292,11 @@ export class PendingAskRegistry {
     readonly callId: string
     readonly defaultSurfaceId: string
     readonly allowedSurfaceIds?: readonly string[] | undefined
+    readonly expectedToken?: string | undefined
     readonly timeoutSeconds: number
     readonly signal?: AbortSignal | undefined
     readonly obscuredPointers?: ReadonlySet<string> | undefined
+    readonly obscuredPointersBySurface?: ReadonlyMap<string, ReadonlySet<string>> | undefined
     readonly obscuredContextPointers?: ReadonlySet<string> | undefined
   }): Promise<AskSettlement> {
     const {
@@ -298,9 +304,11 @@ export class PendingAskRegistry {
       callId,
       defaultSurfaceId,
       allowedSurfaceIds,
+      expectedToken,
       timeoutSeconds,
       signal,
       obscuredPointers,
+      obscuredPointersBySurface,
       obscuredContextPointers,
     } = options
     if (this.disposed) {
@@ -324,6 +332,7 @@ export class PendingAskRegistry {
       this.entriesBySession.set(sessionId, sessionMap)
     }
     const existing = sessionMap.get(callId)
+    const supersededPrior = existing !== undefined
     if (existing !== undefined) {
       existing.reject(new Error(`a2ui_ask "${callId}" superseded by a newer call`))
       sessionMap = this.entriesBySession.get(sessionId)
@@ -374,7 +383,16 @@ export class PendingAskRegistry {
         defaultSurfaceId,
         allowedSurfaceIds:
           allowedSurfaceIds && allowedSurfaceIds.length > 0 ? new Set(allowedSurfaceIds) : null,
+        expectedToken:
+          typeof expectedToken === 'string' && expectedToken.trim() !== ''
+            ? expectedToken.trim()
+            : undefined,
+        supersededPrior,
         obscuredPointers: obscuredPointers ?? new Set<string>(),
+        obscuredPointersBySurface:
+          obscuredPointersBySurface && obscuredPointersBySurface.size > 0
+            ? obscuredPointersBySurface
+            : null,
         obscuredContextPointers: obscuredContextPointers ?? obscuredPointers ?? new Set<string>(),
         resolve: (settlement) => {
           cleanup()
@@ -408,22 +426,58 @@ export class PendingAskRegistry {
     }
     if (target === undefined) return false
 
+    const trimCap = (val: unknown, max: number): string =>
+      typeof val === 'string' ? val.trim().slice(0, max) : ''
+    const inputToken = trimCap(input.token, 128)
+    if (target.expectedToken !== undefined) {
+      if (inputToken !== '') {
+        if (inputToken !== target.expectedToken) return false
+      } else if (target.supersededPrior) {
+        return false
+      }
+    }
+
     if (input.skipped === true) {
       target.resolve({ status: 'skipped' })
       return true
     }
 
-    const trimCap = (val: unknown, max: number): string =>
-      typeof val === 'string' ? val.trim().slice(0, max) : ''
+    const requestedSurfaceId = trimCap(input.surfaceId, 256)
+    if (
+      target.allowedSurfaceIds !== null &&
+      requestedSurfaceId !== '' &&
+      !target.allowedSurfaceIds.has(requestedSurfaceId)
+    ) {
+      return false
+    }
+
     const blockedExact = new Set<string>()
     const blockedSubstrings = new Set<string>()
-    collectSecretsFromNode(
-      input.dataModels,
-      target.obscuredPointers,
-      blockedExact,
-      blockedSubstrings,
-      true,
-    )
+    if (isPlainRecord(input.dataModels)) {
+      for (const [sidKey, surfaceModel] of Object.entries(input.dataModels)) {
+        const perSurfaceObscured =
+          target.obscuredPointersBySurface !== null
+            ? (target.obscuredPointersBySurface.get(sidKey) ?? new Set<string>())
+            : target.allowedSurfaceIds === null || target.allowedSurfaceIds.has(sidKey)
+              ? target.obscuredPointers
+              : new Set<string>()
+        collectSecretsFromNode(
+          surfaceModel,
+          perSurfaceObscured,
+          blockedExact,
+          blockedSubstrings,
+          false,
+        )
+      }
+    } else {
+      collectSecretsFromNode(
+        input.dataModels,
+        target.obscuredPointers,
+        blockedExact,
+        blockedSubstrings,
+        true,
+      )
+    }
     collectSecretsFromNode(
       input.context,
       target.obscuredContextPointers,
@@ -455,10 +509,44 @@ export class PendingAskRegistry {
       return filtered
     })()
 
+    const sanitizedDataModels = (() => {
+      if (target.obscuredPointersBySurface !== null && isPlainRecord(scopedDataModels)) {
+        const out: Record<string, unknown> = {}
+        let count = 0
+        for (const [sidKey, surfaceVal] of Object.entries(scopedDataModels)) {
+          if (count >= MAX_ANSWER_KEYS) break
+          if (isDangerousObjectKey(sidKey) || !isPlainRecord(surfaceVal)) continue
+          const surfaceObscured = target.obscuredPointersBySurface.get(sidKey) ?? new Set<string>()
+          const clean = sanitizePayloadObject(
+            surfaceVal,
+            surfaceObscured,
+            false,
+            blockedExact,
+            blockedSubstrings,
+          )
+          Object.defineProperty(out, sidKey, {
+            value: clean,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          })
+          count += 1
+        }
+        return out
+      }
+      return sanitizePayloadObject(
+        scopedDataModels,
+        target.obscuredPointers,
+        true,
+        blockedExact,
+        blockedSubstrings,
+      )
+    })()
+
     target.resolve({
       status: 'answered',
       action: trimCap(input.action, 256) || 'submit',
-      surfaceId: trimCap(input.surfaceId, 256) || target.defaultSurfaceId,
+      surfaceId: requestedSurfaceId || target.defaultSurfaceId,
       sourceComponentId: trimCap(input.sourceComponentId, 256),
       ...(scrubbedUserMessage !== '' ? { userMessage: scrubbedUserMessage } : {}),
       context: sanitizePayloadObject(
@@ -468,13 +556,7 @@ export class PendingAskRegistry {
         blockedExact,
         blockedSubstrings,
       ),
-      dataModels: sanitizePayloadObject(
-        scopedDataModels,
-        target.obscuredPointers,
-        true,
-        blockedExact,
-        blockedSubstrings,
-      ),
+      dataModels: sanitizedDataModels,
     })
     return true
   }
@@ -709,13 +791,18 @@ export function createAskTool(sessions: SurfaceSessions, asks: PendingAskRegistr
       sessions.clearCompileFailures(sid, 'ask')
       const surfaceIds = surfaceIdsOf(messages)
       const sessionRedaction = sessions.getSessionRedactionState(sid, surfaceIds)
-      const allSessionRedaction = sessions.getSessionRedactionState(sid)
+      const obscuredPointersBySurface = sessions.getSessionObscuredPointersBySurface(sid)
       const obscuredPointers = collectObscuredPointersFromMessages(
         messages,
         sessionRedaction.kvPointers,
       )
       for (const p of sessionRedaction.obscuredPointers) obscuredPointers.add(p)
-      for (const p of allSessionRedaction.obscuredPointers) obscuredPointers.add(p)
+      if (surfaceIds.length === 1) {
+        const onlySid = surfaceIds[0]!
+        const merged = new Set<string>(obscuredPointersBySurface.get(onlySid) ?? [])
+        for (const p of obscuredPointers) merged.add(p)
+        if (merged.size > 0) obscuredPointersBySurface.set(onlySid, merged)
+      }
       const obscuredContextPointers = collectObscuredContextPointersFromMessages(
         messages,
         obscuredPointers,
@@ -726,9 +813,11 @@ export function createAskTool(sessions: SurfaceSessions, asks: PendingAskRegistr
         callId,
         defaultSurfaceId: surfaceIds[0] ?? 'default',
         allowedSurfaceIds: surfaceIds,
+        expectedToken: computeAskUiToken(ui),
         timeoutSeconds: timeout,
         signal: exec?.signal,
         obscuredPointers,
+        obscuredPointersBySurface,
         obscuredContextPointers,
       })
 

@@ -12,6 +12,7 @@ export interface RenderMeta {
 
 export interface AskAnswerInput {
   readonly callId?: string | undefined
+  readonly token?: string | undefined
   readonly skipped?: boolean | undefined
   readonly action?: string | undefined
   readonly surfaceId?: string | undefined

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { EChartsWidget } from '../src/client/catalog/EChartsWidget.tsx'
 import { computeMetricRingGeometry } from '../src/client/catalog/v3-helpers.ts'
 import { buildChartOption } from '../src/client/chunks/echarts-chunk.ts'
+import { buildHierarchyTree, normalizeIsoDate } from '../src/client/chunks/echarts/shared.ts'
 import { createGenerator, SurfaceSessions } from '../src/host/generator.ts'
 import { CHART_KINDS } from '../src/shared/catalog-schema.ts'
 import { setUiLocaleOverride } from '../src/shared/i18n.ts'
@@ -495,5 +496,30 @@ describe('Tier-1 ECharts Expansion (14 -> 19 Kinds + y2Field + referenceLine)', 
     })
     expect(ringHighSla.stackUnit).toBe(false)
     expect(ringHighSla.displayNumber).toBe('99.995')
+  })
+
+  it('guards cyclic hierarchy trees and out-of-range calendar timestamps without stack overflow', () => {
+    const cycleNode: Record<string, unknown> = { name: 'root', value: 10 }
+    cycleNode.children = [cycleNode]
+    const tree = buildHierarchyTree(
+      [cycleNode],
+      { kind: 'sunburst', data: [cycleNode] },
+      'name',
+      'value',
+    )
+    expect(tree.length).toBeGreaterThan(0)
+
+    const sunburstOpt = buildChartOption(
+      {
+        kind: 'sunburst',
+        data: [cycleNode],
+      },
+      true,
+      276,
+    )
+    expect(sunburstOpt).toBeTruthy()
+
+    expect(normalizeIsoDate(8e15)).toBeNull()
+    expect(normalizeIsoDate(1735689600000)).toBe('2025-01-01')
   })
 })

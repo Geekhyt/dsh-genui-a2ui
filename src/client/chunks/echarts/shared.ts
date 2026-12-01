@@ -138,7 +138,7 @@ export interface ChartBuildContext {
     hAlign?: 'left' | 'center' | 'right',
   ) => Record<string, unknown> | undefined
   readonly markArea: (
-    yAxisIndex?: number,
+    yOffset?: number,
     yRange?: readonly [number, number],
     categories?: readonly string[],
     horizontal?: boolean,
@@ -495,14 +495,20 @@ export function buildHierarchyTree(
   const groupField = props.seriesField ?? implicitGroup
 
   if (rows.some((r) => Array.isArray(r.children))) {
+    const visited = new Set<object>()
     const mapNode = (
       node: Record<string, unknown>,
-    ): { item: Record<string, unknown>; sum: number } => {
+      depth: number,
+    ): { item: Record<string, unknown>; sum: number } | null => {
+      if (depth > 16 || visited.has(node)) return null
+      visited.add(node)
       const mappedChildren = Array.isArray(node.children)
         ? (node.children as Record<string, unknown>[])
             .filter((c) => c && typeof c === 'object')
-            .map(mapNode)
+            .map((c) => mapNode(c, depth + 1))
+            .filter((x): x is { item: Record<string, unknown>; sum: number } => x !== null)
         : undefined
+      visited.delete(node)
       const rawVal =
         node[valField] !== undefined || node.value !== undefined
           ? Math.max(0, toNumber(node[valField] ?? node.value))
@@ -519,7 +525,10 @@ export function buildHierarchyTree(
         sum: keepVal ? rawVal! : childSum,
       }
     }
-    return rows.map((r) => mapNode(r).item)
+    return rows
+      .map((r) => mapNode(r, 0))
+      .filter((x): x is { item: Record<string, unknown>; sum: number } => x !== null)
+      .map((x) => x.item)
   }
 
   if (groupField) {
@@ -560,6 +569,8 @@ export function normalizeIsoDate(raw: unknown): string | null {
     const ms = Math.abs(raw) < 1e11 ? raw * 1000 : raw
     const d = new Date(ms)
     if (Number.isNaN(d.getTime())) return null
+    const year = d.getUTCFullYear()
+    if (year < 1000 || year > 9999) return null
     return d.toISOString().slice(0, 10)
   }
   if (typeof raw !== 'string') return null

@@ -646,6 +646,6 @@ export function evaluateCalcExpression(expr: unknown, vars?: unknown, decimals?:
   ) {
     return roundSymmetric(raw, decimals)
   }
-  const normalized = Number(raw.toPrecision(14))
+  const normalized = Number.isSafeInteger(raw) ? raw : Number(raw.toPrecision(14))
   return normalized === 0 ? 0 : normalized
 }

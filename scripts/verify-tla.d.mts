@@ -1,4 +1,9 @@
 export const TLA2TOOLS_RELEASE_URL: string
+export const TLA2TOOLS_SHA256: string
+
+export function computeFileSha256(filePath: string): string
+
+export function verifyTlaJarSha256(jarPath: string, expectedSha256?: string): string
 
 export interface TlaSpecEntry {
   readonly name: string

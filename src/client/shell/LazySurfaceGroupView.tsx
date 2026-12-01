@@ -9,6 +9,7 @@ import {
   type RuntimeChunkSnapshot,
   retryRuntimeChunk,
   type StreamingChunkModule,
+  type StreamingChunkSnapshot,
   subscribeRuntimeChunk,
   subscribeStreamingChunk,
 } from '../chunk-loader.ts'
@@ -35,13 +36,16 @@ export function useRuntimeChunk(enabled = true): RuntimeChunkModule | null {
   return useRuntimeChunkState(enabled).chunk
 }
 
-export function useStreamingChunk(enabled = true): StreamingChunkModule | null {
+export function useStreamingChunkState(enabled = true): StreamingChunkSnapshot {
   const subscribe = useCallback(
     (listener: () => void) => subscribeStreamingChunk(enabled, listener),
     [enabled],
   )
   return useSyncExternalStore(subscribe, getStreamingChunkSnapshot, getStreamingChunkServerSnapshot)
-    .chunk
+}
+
+export function useStreamingChunk(enabled = true): StreamingChunkModule | null {
+  return useStreamingChunkState(enabled).chunk
 }
 
 export function useLazyStreamingExpress(
@@ -50,15 +54,22 @@ export function useLazyStreamingExpress(
   complete: boolean,
   sessionKey = 'default',
 ): StreamingCompileSnapshot | null {
-  const streamingMod = useStreamingChunk(active)
+  const streamingState = useStreamingChunkState(active)
+  const streamingMod = streamingState.chunk
   const deferredUi = useDeferredValue(ui)
   const effectiveUi = complete ? ui : deferredUi
   const ref = useRef<{ key: string; session: StreamingExpressSession } | null>(null)
 
   return useMemo(() => {
-    if (!active || streamingMod === null) {
+    if (!active) {
       ref.current = null
       return null
+    }
+    if (streamingMod === null) {
+      ref.current = null
+      return streamingState.error !== null
+        ? { messages: [], surfaceIds: [], error: streamingState.error }
+        : null
     }
     if (ref.current === null || ref.current.key !== sessionKey) {
       ref.current = {
@@ -67,7 +78,7 @@ export function useLazyStreamingExpress(
       }
     }
     return ref.current.session.advance(effectiveUi, complete)
-  }, [active, streamingMod, effectiveUi, complete, sessionKey])
+  }, [active, streamingMod, streamingState.error, effectiveUi, complete, sessionKey])
 }
 
 export const LazySurfaceGroupView = memo(function LazySurfaceGroupView(

@@ -50,7 +50,7 @@
         "noDescendingSpecificity": "off"
       },
       "suspicious": {
-        "noExplicitAny": "warn",
+        "noExplicitAny": "error",
         "noArrayIndexKey": "off",
         "noControlCharactersInRegex": "off",
         "noApproximativeNumericConstant": "off",
@@ -106,7 +106,7 @@
                   "echarts": "Cold-boot shell (lib/client.js) must never import echarts; load via client.echarts.js.",
                   "mermaid": "Cold-boot shell (lib/client.js) must never import mermaid; load via client.mermaid.js.",
                   "@tanstack/react-table": "Cold-boot shell (lib/client.js) must stay lightweight; keep table runtime in client.runtime.js.",
-                  "react-aria-components": "Cold-boot shell (lib/client.js) must stay lightweight; keep widget runtime in client.runtime.js.",
+                  "react-aria-components": "react-aria-components is banned repo-wide (ADR-0009); use native accessible HTML/ARIA controls.",
                   "zod": "Cold-boot shell (lib/client.js) must never import zod."
                 }
               }

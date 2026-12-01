@@ -89,7 +89,7 @@ function buildSkillLibrary(sessions, strategy) {
   if (strategy === 'monolithic') {
     const legacyContent = SKILL_PREAMBLE + sessions.rawPromptSnippet()
     return {
-      listText: '- `a2ui`: Full 57-component A2UI 1.0 Express grammar & reference.',
+      listText: '- `a2ui`: Full 64-component A2UI 1.0 Express grammar & reference.',
       skills: new Map([['a2ui', legacyContent]]),
     }
   }
@@ -622,7 +622,7 @@ export function renderEvalHtmlReport(summaries) {
     <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-5">
       <div class="space-y-2">
         <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-          <span class="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">P1 LLM Eval Benchmark · 28 用例</span>
+          <span class="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">P1 LLM Eval Benchmark · ${primary.totalCases} 用例</span>
           <span class="px-2.5 py-1 rounded-full border border-[var(--chart-1)] text-[var(--chart-1)]">模式：${escapeHtml(primary.mode.toUpperCase())} · 模型：${escapeHtml(primary.model)}</span>
           ${hasAb ? `<span class="px-2.5 py-1 rounded-full border border-[var(--success)] text-[var(--success)]">A/B 对照：P0 分层均值省流 ${tokenDiffPct}%</span>` : ''}
         </div>
@@ -630,7 +630,7 @@ export function renderEvalHtmlReport(summaries) {
           dsh-genui-a2ui · P1 生成合格率、自愈恢复与路由精准度评测报告
         </h1>
         <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
-          使用真实 Host 编译器（<code>SurfaceSessions.compile</code>）对 <strong>28 个端到端任务</strong>（23 个交互 UI 正例 + 5 个纯 Markdown 负例）进行全自动评分，量化统计 <strong>0-Repair 一次编译通过率</strong>、<strong>自愈恢复率</strong>、<strong>误触发率</strong>、<strong>8 类报错归因分布</strong>与 <strong>P0 四域分层 vs. 单体全量 Token 成本</strong>。
+          使用真实 Host 编译器（<code>SurfaceSessions.compile</code>）对 <strong>${primary.totalCases} 个端到端任务</strong>（${primary.positiveCases} 个交互 UI 正例 + ${primary.negativeCases} 个纯 Markdown 负例）进行全自动评分，量化统计 <strong>0-Repair 一次编译通过率</strong>、<strong>自愈恢复率</strong>、<strong>误触发率</strong>、<strong>8 类报错归因分布</strong>与 <strong>P0 四域分层 vs. 单体全量 Token 成本</strong>。
         </p>
       </div>
 
@@ -666,7 +666,7 @@ export function renderEvalHtmlReport(summaries) {
     <!-- Section 1: Category Breakdown + A/B Token Bar -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4">
-        <h2 class="text-lg font-bold">一、五大评测桶得分矩阵（28 用例）</h2>
+        <h2 class="text-lg font-bold">一、五大评测桶得分矩阵（${primary.totalCases} 用例）</h2>
         <div class="space-y-3">
           ${Object.entries(primary.byCategory)
             .map(([cat, s]) => {
@@ -707,7 +707,7 @@ export function renderEvalHtmlReport(summaries) {
         ${
           hasAb
             ? `<div class="rounded-xl p-3.5 bg-[var(--background)] border border-[var(--success)] space-y-1.5 text-xs">
-                <div class="font-bold text-[var(--success)]">A/B Token 对照（28 任务累计）</div>
+                <div class="font-bold text-[var(--success)]">A/B Token 对照（${primary.totalCases} 任务累计）</div>
                 <div class="flex justify-between font-mono"><span>旧版单体 Skill：</span><span>${baseline.totalPromptTokens.toLocaleString()} tok</span></div>
                 <div class="flex justify-between font-mono"><span>P0 四域分层：</span><strong class="text-[var(--success)]">${primary.totalPromptTokens.toLocaleString()} tok (${tokenDiffPct}%)</strong></div>
               </div>`
@@ -748,7 +748,7 @@ export function renderEvalHtmlReport(summaries) {
     <!-- Section 3: Interactive 28-Case Ledger -->
     <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="text-lg font-bold">四、28 题逐项评分明细</h2>
+        <h2 class="text-lg font-bold">四、${primary.totalCases} 题逐项评分明细</h2>
         <div id="caseFilters" class="flex flex-wrap gap-1.5 text-xs">
           <button type="button" class="flt-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer" data-f="all" aria-selected="true">全部 (${primary.totalCases})</button>
           <button type="button" class="flt-btn px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer" data-f="repaired" aria-selected="false">仅看自愈/失败</button>

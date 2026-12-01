@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -320,10 +320,51 @@ describe('Architectural invariant linter (39 rules)', () => {
       'src/host/ask-tool.ts',
     )
     expect(kvRedactionParityV.some((v) => v.rule === 'redaction-kv-helper-parity')).toBe(true)
+
+    const sinkBypassV = checkTsInvariants(
+      `export function x(el: HTMLElement, s: string) { window.eval(s); (0, eval)(s); Function(s)(); el.insertAdjacentHTML('beforeend', s); (el as Record<string, string>)['innerHTML'] = s }`,
+      'src/client/catalog/widgets/BadSinks.tsx',
+    )
+    expect(sinkBypassV.filter((v) => v.rule === 'security-no-dangerous-sinks').length).toBe(5)
+
+    const shellReExportV = checkTsInvariants(
+      `export { SurfaceGroupView } from '../runtime/SurfaceView.tsx'`,
+      'src/client/shell/BadReExport.tsx',
+    )
+    expect(shellReExportV.some((v) => v.rule === 'shell-runtime-boundary')).toBe(true)
+
+    const useEffectAliasV = checkTsInvariants(
+      `import * as R from 'react'\nexport function Bad() { const { useEffect: fx } = R; fx(() => {}, []); return null }`,
+      'src/client/catalog/widgets/BadAlias.tsx',
+    )
+    expect(useEffectAliasV.some((v) => v.rule === 'no-useeffect-outside-dom-hooks')).toBe(true)
   })
 
-  it('verifies locale key parity across locale/*.json and TypeScript message tables', () => {
+  it('verifies locale key parity across locale/*.json and TypeScript message tables (and catches drift)', () => {
     expect(checkLocaleParity(ROOT_DIR)).toEqual([])
+    const badDir = mkdtempSync(join(tmpdir(), 'dsh-locale-bad-'))
+    try {
+      mkdirSync(join(badDir, 'locale'), { recursive: true })
+      mkdirSync(join(badDir, 'src', 'client'), { recursive: true })
+      mkdirSync(join(badDir, 'src', 'shared'), { recursive: true })
+      writeFileSync(join(badDir, 'locale', 'en.json'), JSON.stringify({ a: '1', b: '2' }), 'utf8')
+      writeFileSync(join(badDir, 'locale', 'zh-CN.json'), JSON.stringify({ a: '1' }), 'utf8')
+      writeFileSync(join(badDir, 'locale', 'zh.json'), JSON.stringify({ a: '1', b: '2' }), 'utf8')
+      writeFileSync(
+        join(badDir, 'src', 'client', 'i18n.ts'),
+        `const MESSAGES = { en: { k: 'a' }, 'zh-CN': { k: 'b' } }`,
+        'utf8',
+      )
+      writeFileSync(
+        join(badDir, 'src', 'shared', 'i18n.ts'),
+        `export const HOST_MESSAGES = { en: { k: 'a' }, 'zh-CN': { k: 'b' } }`,
+        'utf8',
+      )
+      const violations = checkLocaleParity(badDir)
+      expect(violations.some((v) => v.rule === 'locale-key-parity')).toBe(true)
+    } finally {
+      rmSync(badDir, { recursive: true, force: true })
+    }
   })
 })
 

@@ -141,13 +141,17 @@ function normalizeNodeStatus(raw: unknown): HierarchyNodeStatus {
   return 'neutral'
 }
 
+const MAX_HIERARCHY_DEPTH = 16
+
 export function normalizeHierarchyTree(
   rawNodes: unknown,
   parentPath = '',
   prefixId = 'n',
   nextId: (raw: string) => string = makeUniqueIdFactory(),
+  depth = 0,
+  visited: Set<object> = new Set(),
 ): readonly NormalizedHierarchyNode[] {
-  if (!Array.isArray(rawNodes)) return []
+  if (!Array.isArray(rawNodes) || depth > MAX_HIERARCHY_DEPTH) return []
   const out: NormalizedHierarchyNode[] = []
   rawNodes.forEach((item, idx) => {
     if (typeof item === 'string') {
@@ -164,6 +168,8 @@ export function normalizeHierarchyTree(
       return
     }
     if (typeof item === 'object' && item !== null) {
+      if (visited.has(item)) return
+      visited.add(item)
       const rec = item as Record<string, unknown>
       const label = String(rec.label ?? rec.title ?? rec.name ?? rec.value ?? `Node ${idx + 1}`)
       const hasExplicitValue =
@@ -184,7 +190,15 @@ export function normalizeHierarchyTree(
         typeof rawOffset === 'number' && Number.isFinite(rawOffset)
           ? Math.max(0, Math.min(97, rawOffset))
           : undefined
-      const children = normalizeHierarchyTree(rec.children, breadcrumb, `${id}_c`, nextId)
+      const children = normalizeHierarchyTree(
+        rec.children,
+        breadcrumb,
+        `${id}_c`,
+        nextId,
+        depth + 1,
+        visited,
+      )
+      visited.delete(item)
       const badgeStr =
         rec.badge !== undefined && rec.badge !== null && String(rec.badge) !== ''
           ? String(rec.badge)

@@ -464,33 +464,46 @@ export class SurfaceSessions {
       if (!rec || rec.kvPointers.size === 0) return
       collectKvSecretsForDataModelUpdate(dmPath, dmValue, rec.kvPointers, rec.obscuredPointers)
     }
-    const prescanKvPointers = (surfaceId: string, list: unknown) => {
+    const collectKvPointersInto = (list: unknown, target: Set<string>) => {
       if (!Array.isArray(list)) return
-      const rec = ensureSurface(surfaceId)
       const listComps: Record<string, unknown>[] = []
       for (const item of list) {
         if (isPlainRecord(item)) {
           listComps.push(item)
         }
       }
-      resolveTemplateKvPointers(listComps, rec.kvPointers)
+      resolveTemplateKvPointers(listComps, target)
     }
-    for (const msg of messages) {
-      const rec = getMessageRecord(msg)
-      if (rec === null) continue
-      if (isPlainRecord(rec.createSurface)) {
-        const sid =
-          typeof rec.createSurface.surfaceId === 'string' ? rec.createSurface.surfaceId : ''
-        if (sid !== '') prescanKvPointers(sid, rec.createSurface.components)
+    const lookaheadKvPointers = (surfaceId: string, startIndex: number): Set<string> => {
+      const found = new Set<string>()
+      for (let i = startIndex; i < messages.length; i += 1) {
+        const rec = getMessageRecord(messages[i]!)
+        if (rec === null) continue
+        if (
+          i > startIndex &&
+          isPlainRecord(rec.deleteSurface) &&
+          rec.deleteSurface.surfaceId === surfaceId
+        ) {
+          break
+        }
+        if (
+          i > startIndex &&
+          isPlainRecord(rec.createSurface) &&
+          rec.createSurface.surfaceId === surfaceId
+        ) {
+          break
+        }
+        if (isPlainRecord(rec.createSurface) && rec.createSurface.surfaceId === surfaceId) {
+          collectKvPointersInto(rec.createSurface.components, found)
+        }
+        if (isPlainRecord(rec.updateComponents) && rec.updateComponents.surfaceId === surfaceId) {
+          collectKvPointersInto(rec.updateComponents.components, found)
+        }
       }
-      if (isPlainRecord(rec.updateComponents)) {
-        const sid =
-          typeof rec.updateComponents.surfaceId === 'string' ? rec.updateComponents.surfaceId : ''
-        if (sid !== '') prescanKvPointers(sid, rec.updateComponents.components)
-      }
+      return found
     }
-    for (const msg of messages) {
-      const rec = getMessageRecord(msg)
+    for (let idx = 0; idx < messages.length; idx += 1) {
+      const rec = getMessageRecord(messages[idx]!)
       if (rec === null) continue
       if (isPlainRecord(rec.deleteSurface) && typeof rec.deleteSurface.surfaceId === 'string') {
         bySurface.delete(rec.deleteSurface.surfaceId)
@@ -499,11 +512,11 @@ export class SurfaceSessions {
         const cs = rec.createSurface
         const sid = typeof cs.surfaceId === 'string' ? cs.surfaceId : ''
         if (sid !== '') {
-          const prevKv = bySurface.get(sid)?.kvPointers
           bySurface.delete(sid)
-          if (prevKv && prevKv.size > 0) {
+          const upcomingKv = lookaheadKvPointers(sid, idx)
+          if (upcomingKv.size > 0) {
             const fresh = ensureSurface(sid)
-            for (const p of prevKv) fresh.kvPointers.add(p)
+            for (const p of upcomingKv) fresh.kvPointers.add(p)
           }
           ingestComponents(sid, cs.components)
           if (cs.dataModel !== undefined) ingestDataModel(sid, '/', cs.dataModel)
@@ -518,11 +531,28 @@ export class SurfaceSessions {
         const dm = rec.updateDataModel
         const sid = typeof dm.surfaceId === 'string' ? dm.surfaceId : ''
         if (sid !== '') {
+          const upcomingKv = lookaheadKvPointers(sid, idx)
+          if (upcomingKv.size > 0) {
+            const existing = ensureSurface(sid)
+            for (const p of upcomingKv) existing.kvPointers.add(p)
+          }
           const dmPath = normalizePointerPath(typeof dm.path === 'string' ? dm.path : '/')
           ingestDataModel(sid, dmPath, dm.value)
         }
       }
     }
+  }
+
+  getSessionObscuredPointersBySurface(sessionId: string): Map<string, Set<string>> {
+    const result = new Map<string, Set<string>>()
+    const bySurface = this.redactionBySession.get(sessionId)
+    if (!bySurface) return result
+    for (const [sid, rec] of bySurface.entries()) {
+      if (rec.obscuredPointers.size > 0) {
+        result.set(sid, new Set(rec.obscuredPointers))
+      }
+    }
+    return result
   }
 
   getSessionRedactionState(

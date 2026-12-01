@@ -245,10 +245,13 @@ export function computeHistogramBins(
   const minVal = finite[0]!
   const maxVal = finite[finite.length - 1]!
   const span = maxVal - minVal
-  if (span <= 0) {
+  if (span <= 0 || !Number.isFinite(span)) {
     return [
       {
-        label: formatCompactTickNum(minVal),
+        label:
+          minVal === maxVal
+            ? formatCompactTickNum(minVal)
+            : `${formatCompactTickNum(minVal)}–${formatCompactTickNum(maxVal)}`,
         start: minVal,
         end: maxVal,
         count: finite.length,

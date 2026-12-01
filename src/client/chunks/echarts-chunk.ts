@@ -27,7 +27,7 @@ import {
   PolarComponent,
   RadarComponent,
   TooltipComponent,
-  VisualMapComponent,
+  VisualMapContinuousComponent,
 } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { LabelLayout, LegacyGridContainLabel } from 'echarts/features'
@@ -86,7 +86,7 @@ echarts.use([
   CalendarComponent,
   MarkLineComponent,
   MarkAreaComponent,
-  VisualMapComponent,
+  VisualMapContinuousComponent,
   DataZoomComponent,
   CanvasRenderer,
 ])
@@ -441,13 +441,13 @@ export function buildChartOption(
       vertical = false,
       hAlign,
     ) => buildReferenceMarkLine(val, label, vertical, color, dark, pos, isCompact, hAlign),
-    markArea: (yAxisIndex = 0, yRange, categories, horizontal = false, useLog = false) =>
+    markArea: (yOffset = 0, yRange, categories, horizontal = false, useLog = false) =>
       buildMarkAreaOption(
         props.markArea,
         theme,
         dark,
         isCompact,
-        yAxisIndex,
+        yOffset,
         yRange,
         categories,
         horizontal,

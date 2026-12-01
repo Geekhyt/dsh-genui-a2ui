@@ -40,6 +40,21 @@ function hasCjk(text: string, start: number, end: number): boolean {
   return false
 }
 
+function findClosingCodeSpan(text: string, from: number, ticks: number): number {
+  let idx = from
+  while (idx < text.length) {
+    if (text[idx] === '`') {
+      let run = 1
+      while (idx + run < text.length && text[idx + run] === '`') run += 1
+      if (run === ticks) return idx
+      idx += run
+      continue
+    }
+    idx += 1
+  }
+  return -1
+}
+
 function findInlineClosingDollar(text: string, start: number): number {
   let i = start
   while (i < text.length) {
@@ -52,7 +67,7 @@ function findInlineClosingDollar(text: string, start: number): number {
     if (ch === '`') {
       let ticks = 1
       while (text[i + ticks] === '`') ticks += 1
-      const close = text.indexOf('`'.repeat(ticks), i + ticks)
+      const close = findClosingCodeSpan(text, i + ticks, ticks)
       if (close === -1) return -1
       i = close + ticks
       continue
@@ -80,14 +95,17 @@ function looksLikeInlineMathFromDigit(text: string, dollarIdx: number): boolean 
   while (j < closeIdx && (isAsciiDigit(text.charCodeAt(j)) || text[j] === ',' || text[j] === '.')) {
     j += 1
   }
-  if (j >= closeIdx) return false
+  if (j >= closeIdx) {
+    const rawNum = text.slice(dollarIdx + 1, closeIdx)
+    return /^\d+(?:\.\d+)?$/.test(rawNum)
+  }
 
   const afterNum = text[j]!
   if (afterNum === '^' || afterNum === '_' || afterNum === '\\') return true
   if (isAsciiAlpha(text.charCodeAt(j))) {
     if (isCurrencyMagnitudeSuffix(text, j)) {
       const rest = text.slice(j + 1, closeIdx).trim()
-      if (rest === '') return false
+      if (rest === '' || !/^[=<>^_\\+\-*/]/.test(rest)) return false
     }
     return true
   }
@@ -105,49 +123,62 @@ export function escapeCurrencyDollarsForMarkdown(text: string): string {
   while (i < len) {
     const ch = text[i]!
 
-    if (
-      (ch === '`' || ch === '~') &&
-      (i === 0 || text[i - 1] === '\n') &&
-      text[i + 1] === ch &&
-      text[i + 2] === ch
-    ) {
-      let fenceLen = 3
-      while (i + fenceLen < len && text[i + fenceLen] === ch) fenceLen += 1
-      const fence = ch.repeat(fenceLen)
-      const firstNl = text.indexOf('\n', i + fenceLen)
-      if (firstNl === -1) {
-        out += text.slice(i)
-        break
-      }
-      let search = firstNl + 1
-      let closeEnd = len
-      while (search < len) {
-        const nl = text.indexOf('\n', search)
-        const lineEnd = nl === -1 ? len : nl
-        const trimmed = text.slice(search, lineEnd).trim()
-        if (trimmed.startsWith(fence) && trimmed.replaceAll(ch, '') === '') {
-          closeEnd = nl === -1 ? len : nl + 1
-          break
+    if (i === 0 || text[i - 1] === '\n') {
+      let indent = 0
+      while (indent < 3 && i + indent < len && text[i + indent] === ' ') indent += 1
+      const fenceStart = i + indent
+      const fenceChar = text[fenceStart]
+      if (
+        (fenceChar === '`' || fenceChar === '~') &&
+        text[fenceStart + 1] === fenceChar &&
+        text[fenceStart + 2] === fenceChar
+      ) {
+        let fenceLen = 3
+        while (fenceStart + fenceLen < len && text[fenceStart + fenceLen] === fenceChar) {
+          fenceLen += 1
         }
-        if (nl === -1) break
-        search = nl + 1
+        const firstNl = text.indexOf('\n', fenceStart + fenceLen)
+        const infoString =
+          firstNl === -1
+            ? text.slice(fenceStart + fenceLen)
+            : text.slice(fenceStart + fenceLen, firstNl)
+        const isValidFence = fenceChar === '~' || !infoString.includes('`')
+        if (isValidFence) {
+          const fence = fenceChar.repeat(fenceLen)
+          if (firstNl === -1) {
+            out += text.slice(i)
+            break
+          }
+          let search = firstNl + 1
+          let closeEnd = len
+          while (search < len) {
+            const nl = text.indexOf('\n', search)
+            const lineEnd = nl === -1 ? len : nl
+            const trimmed = text.slice(search, lineEnd).trim()
+            if (trimmed.startsWith(fence) && trimmed.replaceAll(fenceChar, '') === '') {
+              closeEnd = nl === -1 ? len : nl + 1
+              break
+            }
+            if (nl === -1) break
+            search = nl + 1
+          }
+          out += text.slice(i, closeEnd)
+          i = closeEnd
+          continue
+        }
       }
-      out += text.slice(i, closeEnd)
-      i = closeEnd
-      continue
     }
 
     if (ch === '`') {
       let ticks = 1
       while (i + ticks < len && text[i + ticks] === '`') ticks += 1
-      const marker = '`'.repeat(ticks)
-      const close = text.indexOf(marker, i + ticks)
+      const close = findClosingCodeSpan(text, i + ticks, ticks)
       if (close !== -1) {
         out += text.slice(i, close + ticks)
         i = close + ticks
         continue
       }
-      out += marker
+      out += '`'.repeat(ticks)
       i += ticks
       continue
     }

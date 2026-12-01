@@ -649,7 +649,6 @@
   opacity: 0.55;
 }
 
-.radioItem[data-focus-visible] .radioDot,
 .radioItem:focus-visible .radioDot {
   box-shadow: 0 0 0 3px var(--dsw-focus-ring-color, rgba(59, 130, 246, 0.35));
 }
@@ -735,6 +734,7 @@
 }
 
 .sliderThumb {
+  position: absolute;
   top: 50%;
   width: 16px;
   height: 16px;
@@ -744,10 +744,8 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   outline: none;
   box-sizing: border-box;
-}
-
-.sliderThumb[data-focus-visible] {
-  box-shadow: 0 0 0 3px var(--dsw-focus-ring-color, rgba(59, 130, 246, 0.35));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
 .sliderNativeInput {
@@ -767,10 +765,4 @@
 
 .sliderTrack:has(.sliderNativeInput:focus-visible) .sliderThumb {
   box-shadow: 0 0 0 3px var(--dsw-focus-ring-color, rgba(59, 130, 246, 0.35));
-}
-
-.sliderThumb {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
 }

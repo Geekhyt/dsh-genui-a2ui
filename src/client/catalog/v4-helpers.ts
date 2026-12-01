@@ -161,10 +161,19 @@ export function normalizeCategorySegments(raw: unknown): readonly NormalizedCate
       tone,
     })
   })
-  const total = temp.reduce((acc, s) => acc + s.value, 0)
-  if (total <= 0) return []
+  let maxSegVal = 0
+  for (const s of temp) {
+    if (s.value > maxSegVal) maxSegVal = s.value
+  }
+  if (maxSegVal <= 0) return []
+  const rawTotal = temp.reduce((acc, s) => acc + s.value, 0)
+  const scale = Number.isFinite(rawTotal) ? 1 : maxSegVal
+  const total = Number.isFinite(rawTotal)
+    ? rawTotal
+    : temp.reduce((acc, s) => acc + s.value / scale, 0)
+  if (total <= 0 || !Number.isFinite(total)) return []
   return temp.map((s) => {
-    const pct = Number(((s.value / total) * 100).toFixed(1))
+    const pct = Number(((s.value / scale / total) * 100).toFixed(1))
     return {
       ...s,
       label: stripRedundantTrailingPct(s.label, pct),
@@ -537,8 +546,8 @@ function parseTemporalPosition(
     return localDate !== null ? { numeric: localDate.getTime(), kind: 'date' } : null
   }
   if (SCHEDULE_SLASH_DATE_RE.test(s)) {
-    const ts = Date.parse(s)
-    if (!Number.isNaN(ts)) return { numeric: ts, kind: 'date' }
+    const localDate = tryParseLocalDate(s.replace(/\//g, '-'))
+    return localDate !== null ? { numeric: localDate.getTime(), kind: 'date' } : null
   }
   return null
 }
@@ -704,12 +713,20 @@ export function normalizeScheduleItems(
       maxB = Math.max(maxB, r1Num)
     }
   }
-  const span = maxB > minB ? maxB - minB : 1
+  const rawSpan = maxB - minB
+  const halfSpan = maxB / 2 - minB / 2
+  const span = maxB > minB ? rawSpan : 1
+  const finiteSpan = Number.isFinite(span) && span > 0
+  const ratioOf = (v: number): number => {
+    if (finiteSpan) return (v - minB) / span
+    if (halfSpan > 0 && Number.isFinite(halfSpan)) return (v / 2 - minB / 2) / halfSpan
+    return 0
+  }
 
   const tracks: NormalizedScheduleTrack[] = sameKindParsed.map((p) => {
-    const leftPct = Math.max(0, Math.min(96, ((p.sNum - minB) / span) * 100))
-    const rawW = ((p.eNum - p.sNum) / span) * 100
-    const widthPct = Math.max(4, Math.min(100 - leftPct, rawW))
+    const leftPct = Math.max(0, Math.min(96, ratioOf(p.sNum) * 100))
+    const rawW = (ratioOf(p.eNum) - ratioOf(p.sNum)) * 100
+    const widthPct = Math.max(4, Math.min(100 - leftPct, Number.isFinite(rawW) ? rawW : 4))
     return {
       id: p.id,
       title: p.title,
@@ -725,9 +742,15 @@ export function normalizeScheduleItems(
     }
   })
 
-  const axisTicks = [0, 1 / 3, 2 / 3, 1].map((t, idx) =>
-    formatTickValue(minB + span * t, kind, span, idx === 3 && minB < 1440),
-  )
+  const axisTicks = [0, 1 / 3, 2 / 3, 1].map((t, idx) => {
+    const tickVal = finiteSpan ? minB + span * t : minB * (1 - t) + maxB * t
+    return formatTickValue(
+      Number.isFinite(tickVal) ? tickVal : minB,
+      kind,
+      finiteSpan ? span : 0,
+      idx === 3 && minB < 1440,
+    )
+  })
 
   let nowPct: number | undefined
   let nowLabel: string | undefined
@@ -739,7 +762,7 @@ export function normalizeScheduleItems(
         nowNum += 1440
       }
       if (nowNum >= minB && nowNum <= maxB) {
-        nowPct = Number((((nowNum - minB) / span) * 100).toFixed(2))
+        nowPct = Number((ratioOf(nowNum) * 100).toFixed(2))
         nowLabel = String(rawNow).trim()
       }
     }
@@ -901,7 +924,7 @@ export function normalizeMatrixData(params: {
       if (rowNums.length > 0) {
         let avg = 0
         for (let i = 0; i < rowNums.length; i++) {
-          avg += (rowNums[i]! - avg) / (i + 1)
+          avg += rowNums[i]! / (i + 1) - avg / (i + 1)
         }
         const avgStr = formatMatrixCellNumber(avg)
         rowSummaries.push(`${avgStr}${unit}`)

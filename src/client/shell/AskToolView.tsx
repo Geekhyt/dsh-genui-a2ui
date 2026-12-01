@@ -1,11 +1,17 @@
 import type { ActionPayload } from '@a2ui/web_core/v1_0'
 import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { computeAskUiToken } from '../../shared/a2ui-message.ts'
 import type { AskAnswerInput } from '../../shared/wire-types.ts'
+import { retryStreamingChunk, STREAMING_LOAD_ERROR_SENTINEL } from '../chunk-loader.ts'
 import dockCss from './DockView.module.css'
 import { useEffectCallback } from '../dom-hooks.ts'
 import type { WorkspaceFileOpener } from '../file-opener.tsx'
 import { useShellMessages } from '../i18n.ts'
-import { LazySurfaceGroupView, useLazyStreamingExpress } from './LazySurfaceGroupView.tsx'
+import {
+  LazySurfaceGroupView,
+  useLazyStreamingExpress,
+  useStreamingChunkState,
+} from './LazySurfaceGroupView.tsx'
 import { removeSurfaceDraftsBySurface } from '../persistence.ts'
 import css from '../SurfaceView.module.css'
 import { useDarkTheme } from '../theme.ts'
@@ -54,13 +60,18 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
 
   const activeAsk = useMemo(() => resolveActiveAskCall(chatSnapshot), [chatSnapshot])
   const activeCallId = activeAsk?.callId ?? ''
-  const compositeCallKey = activeCallId !== '' ? `${sessionId ?? ''}::${activeCallId}` : ''
+  const activeAskToken =
+    activeAsk?.ui && activeAsk.ui.trim() !== '' ? computeAskUiToken(activeAsk.ui) : ''
+  const streamSessionKey = activeCallId !== '' ? `${sessionId ?? ''}::${activeCallId}` : ''
+  const compositeCallKey =
+    activeCallId !== '' ? `${sessionId ?? ''}::${activeCallId}::${activeAskToken}` : ''
 
+  const streamingChunkState = useStreamingChunkState(activeAsk !== null)
   const streamingSnapshot = useLazyStreamingExpress(
     activeAsk !== null,
     activeAsk?.ui ?? '',
     activeAsk?.phase === 'start',
-    compositeCallKey || 'ask',
+    streamSessionKey || 'ask',
   )
 
   const liveVisibleIds = useMemo(() => {
@@ -193,6 +204,8 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
         return Promise.resolve(false)
       }
       const targetCallId = activeCallId
+      const targetToken =
+        activeAsk?.ui && activeAsk.ui.trim() !== '' ? computeAskUiToken(activeAsk.ui) : undefined
       const targetKey = compositeCallKey
       const targetDraftSessionId = draftSessionId
       const targetSurfaceIds = liveVisibleIds ? [...liveVisibleIds] : []
@@ -200,6 +213,7 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
       setKeyError(targetKey, null)
       return submitAskAnswer({
         callId: targetCallId,
+        ...(targetToken !== undefined ? { token: targetToken } : {}),
         action: raw.name,
         surfaceId: raw.surfaceId,
         sourceComponentId: raw.sourceComponentId,
@@ -226,6 +240,7 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
       )
     },
     [
+      activeAsk?.ui,
       activeCallId,
       addBoundedKey,
       clearAskDrafts,
@@ -250,12 +265,18 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
       return
     }
     const targetCallId = activeCallId
+    const targetToken =
+      activeAsk?.ui && activeAsk.ui.trim() !== '' ? computeAskUiToken(activeAsk.ui) : undefined
     const targetKey = compositeCallKey
     const targetDraftSessionId = draftSessionId
     const targetSurfaceIds = liveVisibleIds ? [...liveVisibleIds] : []
     addBoundedKey(targetKey)
     setKeyError(targetKey, null)
-    void submitAskAnswer({ callId: targetCallId, skipped: true }).then(
+    void submitAskAnswer({
+      callId: targetCallId,
+      ...(targetToken !== undefined ? { token: targetToken } : {}),
+      skipped: true,
+    }).then(
       (ok) => {
         if (ok) {
           clearAskDrafts(targetDraftSessionId, targetSurfaceIds)
@@ -272,6 +293,7 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
       },
     )
   }, [
+    activeAsk?.ui,
     activeCallId,
     addBoundedKey,
     clearAskDrafts,
@@ -289,8 +311,9 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
 
   const waiting = activeAsk.phase === 'start'
   const title = activeAsk.title ?? msg.askDefaultTitle
+  const streamingChunkError = streamingChunkState.error
   const compileError =
-    waiting && liveMessages.length === 0 && streamingSnapshot?.error
+    streamingChunkError === null && waiting && streamingSnapshot?.error
       ? streamingSnapshot.error
       : null
 
@@ -327,18 +350,31 @@ export const A2uiAskDockView = memo(function A2uiAskDockView({
         ) : null}
       </div>
       <div className={dockCss.body} style={{ maxHeight: 'min(480px, 56vh)' }}>
-        <LazySurfaceGroupView
-          key={compositeCallKey}
-          messages={liveMessages}
-          visibleSurfaceIds={liveVisibleIds}
-          sessionId={draftSessionId}
-          variant="bare"
-          streaming={!waiting}
-          readOnly={!waiting || submitting}
-          readOnlyLabel={submitting ? msg.askSubmitting : msg.askGenerating}
-          onAction={handleSurfaceAction}
-          openWorkspaceFile={openWorkspaceFile}
-        />
+        {streamingChunkError !== null ? (
+          <div className={css.reason} role="alert" data-a2ui-streaming-error="">
+            <span>
+              {streamingChunkError === STREAMING_LOAD_ERROR_SENTINEL
+                ? msg.loadingRuntimeFailed
+                : `${msg.loadingRuntimeFailed}: ${streamingChunkError}`}
+            </span>{' '}
+            <button type="button" className={css.inspectBtn} onClick={retryStreamingChunk}>
+              {msg.retryLoad}
+            </button>
+          </div>
+        ) : (
+          <LazySurfaceGroupView
+            key={compositeCallKey}
+            messages={liveMessages}
+            visibleSurfaceIds={liveVisibleIds}
+            sessionId={draftSessionId}
+            variant="bare"
+            streaming={!waiting}
+            readOnly={!waiting || submitting}
+            readOnlyLabel={submitting ? msg.askSubmitting : msg.askGenerating}
+            onAction={handleSurfaceAction}
+            openWorkspaceFile={openWorkspaceFile}
+          />
+        )}
         {compileError ? (
           <div className={css.reason} role="alert" data-a2ui-ask-compile-error="">
             {compileError}

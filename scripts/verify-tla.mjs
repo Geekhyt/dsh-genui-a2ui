@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   createWriteStream,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -16,6 +18,22 @@ import { fileURLToPath } from 'node:url'
 
 export const TLA2TOOLS_RELEASE_URL =
   'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar'
+
+export const TLA2TOOLS_SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
+
+export function computeFileSha256(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex')
+}
+
+export function verifyTlaJarSha256(jarPath, expectedSha256 = TLA2TOOLS_SHA256) {
+  const actual = computeFileSha256(jarPath)
+  if (actual !== expectedSha256.toLowerCase()) {
+    throw new Error(
+      `tla2tools.jar SHA-256 mismatch for ${jarPath}: expected ${expectedSha256}, got ${actual}`,
+    )
+  }
+  return actual
+}
 
 export function resolveJavaBinary() {
   const javaExe = process.platform === 'win32' ? 'java.exe' : 'java'
@@ -123,11 +141,16 @@ async function downloadTlaJar(destPath) {
     throw new Error(`Failed to download tla2tools.jar: HTTP ${res.status}`)
   }
   const tmpPath = `${destPath}.tmp`
-  const ws = createWriteStream(tmpPath)
-  await finished(Readable.fromWeb(res.body).pipe(ws))
-  const { renameSync } = await import('node:fs')
-  renameSync(tmpPath, destPath)
-  return destPath
+  try {
+    const ws = createWriteStream(tmpPath)
+    await finished(Readable.fromWeb(res.body).pipe(ws))
+    verifyTlaJarSha256(tmpPath)
+    renameSync(tmpPath, destPath)
+    return destPath
+  } catch (err) {
+    rmSync(tmpPath, { force: true })
+    throw err
+  }
 }
 
 export function runTlcForSpec(javaBin, jarPath, spec) {
@@ -212,6 +235,10 @@ async function runCli() {
     }
     console.log(msg)
     return
+  }
+
+  if (process.env.TLA2TOOLS_ALLOW_CUSTOM_SHA !== '1') {
+    verifyTlaJarSha256(jarPath)
   }
 
   let allOk = true

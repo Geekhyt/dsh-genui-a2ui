@@ -538,6 +538,24 @@ export function scopeMermaidStyleRules(svg: string, rootId: string): string {
   return sanitizeInlineStyleAttributes(scoped)
 }
 
+const MERMAID_RENDER_TIMEOUT_MS = 15_000
+
+function renderWithTimeout(
+  id: string,
+  source: string,
+  container: HTMLElement,
+): Promise<{ svg: string }> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Mermaid render timed out after ${MERMAID_RENDER_TIMEOUT_MS}ms`))
+    }, MERMAID_RENDER_TIMEOUT_MS)
+  })
+  return Promise.race([mermaid.render(id, source, container), timeoutPromise]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer)
+  })
+}
+
 async function renderIntoOffscreen(id: string, source: string): Promise<string> {
   const container = document.createElement('div')
   container.style.position = 'fixed'
@@ -547,7 +565,7 @@ async function renderIntoOffscreen(id: string, source: string): Promise<string> 
   container.style.pointerEvents = 'none'
   document.body?.appendChild(container)
   try {
-    const { svg } = await mermaid.render(id, source, container)
+    const { svg } = await renderWithTimeout(id, source, container)
     if (typeof DOMPurify?.sanitize !== 'function') {
       throw new Error('DOMPurify sanitizer unavailable; refusing to render unsanitized Mermaid SVG')
     }

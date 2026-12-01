@@ -1,4 +1,6 @@
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import type { AgentToRendererMessage } from '@a2ui/agent'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -7,7 +9,9 @@ import {
   resolveJavaBinary,
   resolveTlaJar,
   runTlcForSpec,
+  TLA2TOOLS_SHA256,
   validateSpecStructure,
+  verifyTlaJarSha256,
 } from '../scripts/verify-tla.mjs'
 import {
   countMermaidDiagramCacheEntries,
@@ -20,6 +24,7 @@ import { PendingAskRegistry } from '../src/host/ask-tool.ts'
 import {
   collectMessageComponents,
   collectMessageSurfaceIds,
+  computeAskUiToken,
   getCreateSurfaceDataModel,
   getMessagePayloads,
   getUpdateDataModelPayload,
@@ -73,6 +78,21 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
     })
   })
 
+  it('verifies tla2tools.jar SHA-256 and rejects tampered JAR files', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-tla-sha-'))
+    try {
+      const fakeJar = join(dir, 'tla2tools.jar')
+      writeFileSync(fakeJar, 'tampered-jar-bytes', 'utf8')
+      expect(() => verifyTlaJarSha256(fakeJar)).toThrow(/SHA-256 mismatch/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+    const jarPath = resolveTlaJar(ROOT_DIR)
+    if (jarPath !== null) {
+      expect(verifyTlaJarSha256(jarPath)).toBe(TLA2TOOLS_SHA256)
+    }
+  })
+
   it('runs real TLC model checking across all 4 specs when Java and tla2tools.jar are installed', () => {
     const javaBin = resolveJavaBinary()
     const jarPath = resolveTlaJar(ROOT_DIR)
@@ -84,7 +104,7 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
       expect(result.ok, result.output).toBe(true)
       expect(result.distinctStates).toBeGreaterThan(20)
     }
-  }, 30_000)
+  }, 60_000)
 
   it('enforces ChunkAndMermaidCache BoundedIdleCache by trimming oversized idle entries on unmount', () => {
     const unsubs: Array<() => void> = []
@@ -156,6 +176,76 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
       await Promise.all(fillers)
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('enforces AskLifecycle NoStaleGenerationSettle and allowedSurfaceIds fencing on duplicate callId supersede', async () => {
+    const asks = new PendingAskRegistry()
+    const ui1 = 'surface("s1")\nroot = Card(Button(Text("Approve Gen 1"), action=Event("approve")))'
+    const ui2 = 'surface("s2")\nroot = Card(Button(Text("Approve Gen 2"), action=Event("approve")))'
+    const token1 = computeAskUiToken(ui1)
+    const token2 = computeAskUiToken(ui2)
+
+    const gen1 = asks.wait({
+      sessionId: 'sess-gen',
+      callId: 'dup-call',
+      defaultSurfaceId: 's1',
+      allowedSurfaceIds: ['s1'],
+      expectedToken: token1,
+      timeoutSeconds: -1,
+    })
+    const gen1Caught = gen1.catch((e: unknown) => e)
+
+    const gen2 = asks.wait({
+      sessionId: 'sess-gen',
+      callId: 'dup-call',
+      defaultSurfaceId: 's2',
+      allowedSurfaceIds: ['s2'],
+      expectedToken: token2,
+      timeoutSeconds: -1,
+    })
+
+    const err1 = await gen1Caught
+    expect(err1).toBeInstanceOf(Error)
+    expect((err1 as Error).message).toContain('superseded')
+
+    expect(
+      asks.settle('sess-gen', {
+        callId: 'dup-call',
+        token: token1,
+        action: 'approve',
+        surfaceId: 's2',
+      }),
+    ).toBe(false)
+    expect(
+      asks.settle('sess-gen', {
+        callId: 'dup-call',
+        action: 'approve',
+        surfaceId: 's2',
+      }),
+    ).toBe(false)
+    expect(
+      asks.settle('sess-gen', {
+        callId: 'dup-call',
+        token: token2,
+        action: 'approve',
+        surfaceId: 's1',
+      }),
+    ).toBe(false)
+    expect(asks.hasPending('sess-gen', 'dup-call')).toBe(true)
+
+    expect(
+      asks.settle('sess-gen', {
+        callId: 'dup-call',
+        token: token2,
+        action: 'approve',
+        surfaceId: 's2',
+      }),
+    ).toBe(true)
+    const res2 = await gen2
+    expect(res2.status).toBe('answered')
+    if (res2.status === 'answered') {
+      expect(res2.surfaceId).toBe('s2')
     }
   })
 
