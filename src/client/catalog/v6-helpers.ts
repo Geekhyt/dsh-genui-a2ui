@@ -31,9 +31,16 @@ export function clampRangeSliderBounds(params: {
 }): ClampedRangeState {
   const min = typeof params.min === 'number' && Number.isFinite(params.min) ? params.min : 0
   const rawMax = typeof params.max === 'number' && Number.isFinite(params.max) ? params.max : 100
-  const max = rawMax > min ? rawMax : min + 1
+  const candidateMax = rawMax > min ? rawMax : min + 1
+  const max = candidateMax > min && Number.isFinite(candidateMax) ? candidateMax : min
+  const halfSpan = max / 2 - min / 2
   const span = max - min
-  const fallbackStep = span <= 1 ? Math.max(1e-6, Number((span / 100).toPrecision(2))) : 1
+  const fallbackStep =
+    !Number.isFinite(span) || span <= 0
+      ? 1
+      : span <= 1
+        ? Math.max(1e-6, Number((span / 100).toPrecision(2)))
+        : 1
   const step =
     typeof params.step === 'number' && Number.isFinite(params.step) && params.step > 0
       ? params.step
@@ -44,14 +51,21 @@ export function clampRangeSliderBounds(params: {
   const clampedEnd = rawEnd !== null ? Math.min(max, Math.max(min, rawEnd)) : max
   const start = Math.min(clampedStart, clampedEnd)
   const end = Math.max(clampedStart, clampedEnd)
+  const toPct = (v: number): number => {
+    if (halfSpan <= 0 || !Number.isFinite(halfSpan)) return v >= max ? 100 : 0
+    const rawPct = Number.isFinite(span)
+      ? ((v - min) / span) * 100
+      : ((v / 2 - min / 2) / halfSpan) * 100
+    return Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0
+  }
   return {
     min,
     max,
     step,
     start,
     end,
-    startPct: ((start - min) / span) * 100,
-    endPct: ((end - min) / span) * 100,
+    startPct: toPct(start),
+    endPct: toPct(end),
   }
 }
 

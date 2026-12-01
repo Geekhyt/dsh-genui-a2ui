@@ -56,16 +56,6 @@ function skipStringOrComment(src: string, idx: number): number {
   return -1
 }
 
-function nextNonWs(src: string, idx: number): string {
-  let i = idx
-  while (i < src.length) {
-    const c = src[i]!
-    if (c !== ' ' && c !== '\t' && c !== '\r' && c !== '\n') return c
-    i += 1
-  }
-  return ''
-}
-
 function findMatchingParen(src: string, openIdx: number): number {
   let depth = 0
   let i = openIdx
@@ -130,8 +120,12 @@ function measureExprCallDepth(
           continue
         }
       } else {
-        const after = nextNonWs(expr, j)
-        const isPropOrNamedArg = after === ':' || (after === '=' && expr[j + 1] !== '=')
+        let afterIdx = j
+        while (afterIdx < expr.length && (expr[afterIdx] === ' ' || expr[afterIdx] === '\t')) {
+          afterIdx += 1
+        }
+        const after = expr[afterIdx] ?? ''
+        const isPropOrNamedArg = after === ':' || (after === '=' && expr[afterIdx + 1] !== '=')
         if (!isPropOrNamedArg) {
           const ref = varDepths.get(ident)
           if (ref && ref.depth > best.depth) best = ref

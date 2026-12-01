@@ -75,6 +75,11 @@ import {
 } from '../src/client/catalog/widgets/RatingAndMediaCompare.tsx'
 import { normalizeDiffAnnotations, normalizeDiffFiles } from '../src/client/catalog/p0-helpers.ts'
 import { TableWidget } from '../src/client/catalog/TableWidget.tsx'
+import {
+  normalizeCategorySegments,
+  normalizeMatrixData,
+  normalizeScheduleItems,
+} from '../src/client/catalog/v4-helpers.ts'
 import { normalizeHierarchyTree } from '../src/client/catalog/v5-helpers.ts'
 import {
   buildAnnotatedTextSegments,
@@ -691,5 +696,45 @@ describe('v0.5.0 7 New Zero-Dependency Widgets & Showcases', () => {
       }),
     )
     expect(sourceOnlyAnn).toContain('SEC-4.2')
+  })
+
+  it('guards cyclic trees, extreme float64 spans, and strict slash calendar dates in pure helpers', () => {
+    const cyc: Record<string, unknown> = { id: 'n1', label: 'Cycle' }
+    cyc.children = [cyc]
+    const safeTree = normalizeHierarchyTree([cyc])
+    expect(safeTree).toHaveLength(1)
+
+    const collapsed = clampRangeSliderBounds({ min: 1e17, max: 1e17, start: 1e17, end: 1e17 })
+    expect(Number.isFinite(collapsed.startPct)).toBe(true)
+    expect(Number.isFinite(collapsed.endPct)).toBe(true)
+
+    const hugeSpan = clampRangeSliderBounds({ min: -1e308, max: 1e308, start: 0, end: 1e307 })
+    expect(Number.isFinite(hugeSpan.startPct)).toBe(true)
+    expect(Number.isFinite(hugeSpan.endPct)).toBe(true)
+
+    const bins = computeHistogramBins([-1e308, 1e308], undefined, true)
+    expect(bins.length).toBeGreaterThan(0)
+    expect(bins.every((b) => Number.isFinite(b.count) && Number.isFinite(b.pct))).toBe(true)
+
+    const segs = normalizeCategorySegments([
+      { label: 'A', value: 1e308 },
+      { label: 'B', value: 1e308 },
+    ])
+    expect(segs.every((s) => Number.isFinite(s.pct))).toBe(true)
+
+    const badSlashDate = normalizeScheduleItems([
+      { title: 'Invalid Feb 31', start: '2025/02/31', end: '2025/03/02' },
+      { title: 'Valid Feb 28', start: '2025/02/28', end: '2025/03/02' },
+    ])
+    expect(badSlashDate.tracks.map((t) => t.title)).toEqual(['Valid Feb 28'])
+
+    const mat = normalizeMatrixData({
+      rows: ['r1'],
+      columns: ['c1', 'c2'],
+      values: [[1e308, 1e308]],
+      showTotals: true,
+    })
+    expect(mat.rowSummaries?.[0]).not.toContain('Infinity')
+    expect(mat.rowSummaries?.[0]).not.toContain('NaN')
   })
 })

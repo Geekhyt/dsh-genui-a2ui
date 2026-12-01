@@ -379,7 +379,7 @@ function transformConcatRhs(rhs: string, depth: number): string {
 
 export function desugarExpressConcat(ui: string): string {
   if (!ui.includes('+')) return ui
-  return splitTopLevel(ui, '\n')
+  return splitExpressLogicalLines(ui)
     .map((stmt) => {
       const { code, comment } = splitTrailingLineComment(stmt)
       if (!code.includes('+')) return stmt
@@ -717,6 +717,7 @@ function countFormulaIdentOccurrences(formula: string, name: string): number {
 function replaceFormulaIdents(formula: string, replacements: ReadonlyMap<string, string>): string {
   if (replacements.size === 0) return formula
   return formula.replace(/\b[A-Za-z_][A-Za-z0-9_]*\b/g, (match, offset: number, full: string) => {
+    if (match === 'true' || match === 'false') return match
     const next = replacements.get(match)
     if (next === undefined) return match
     const after = full.slice(offset + match.length).trimStart()
@@ -1348,7 +1349,8 @@ export function findDangerousExpressPointer(ui: string): string | null {
 }
 
 export function findDangerousCompiledKey(node: unknown, depth = 0): string | null {
-  if (depth > 48 || typeof node !== 'object' || node === null) return null
+  if (typeof node !== 'object' || node === null) return null
+  if (depth > 48) return '<max-depth-exceeded>'
   if (Array.isArray(node)) {
     for (const item of node) {
       const hit = findDangerousCompiledKey(item, depth + 1)
@@ -1404,7 +1406,10 @@ export function estimateExpressExpansionSize(ui: string, maxChars: number): numb
         continue
       }
       const ch = rhs[i]!
-      if (/[A-Za-z_]/.test(ch) && (i === 0 || (!isIdentChar(rhs[i - 1]) && rhs[i - 1] !== '.'))) {
+      if (
+        /[A-Za-z_]/.test(ch) &&
+        (i === 0 || (!isIdentChar(rhs[i - 1]) && rhs[i - 1] !== '.' && rhs[i - 1] !== '/'))
+      ) {
         let j = i + 1
         while (j < rhs.length && isIdentChar(rhs[j])) j += 1
         const ident = rhs.slice(i, j)

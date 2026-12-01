@@ -217,7 +217,7 @@ export const A2UI_SYSTEM_GUIDANCE = [
   '- **Core Fast-Path Signatures**:',
   '  - Layout: `Card(child)` | `Column([c1, ...])` | `Row([c1, ...], justify?, align?)` | `Grid([c1, ...], columns?=3, gap?)` | `Tabs([{ title, child }])` | `Accordion([{ title, subtitle?, badge?, open?, child }], multiple?)` | `Divider()`',
   '  - Metrics & Data: `Text(text, variant?)` | `Badge(label, tone?)` | `Stat(label, value, delta?, trend?="up"|"down"|"neutral", spark?, caption?, tone?="neutral"|"info"|"success"|"warning"|"danger")` | `Progress(value, max?=100, label?, tone?)` | `KeyValue(items, title?, columns?=2, bordered?=false, copyable?=false)` | `Callout(title, message?, tone?, collapsible?, child?)` | `Chart(kind, data, title?, xField?, yField?, y2Field?, seriesField?, sizeField?, referenceLine?, referenceLabel?, stacked?, horizontal?, zoom?, height?=260, selected?, exportable?=true, step?, yScale?, stackMode?, markArea?, referenceX?, referenceXLabel?, bins?, action?)` | `Table(rows, columns?, title?, searchable?, pageSize?=10, exportable?, selectable?, batchLabel?, showSummary?, expandKey?, filterField?, filterValue?, stickyFirstColumn?, action?)` | `DiffView(before?, after?, title?, filePath?, line?, language?, mode?="unified"|"split", files?, annotations?)`',
-  '  - Controls & Reactive Math: `Button(child, variant?, action?)` | `TextField(label, $/str, placeholder?, variant?)` | `Slider(label, min, max, $/val, steps?)` | `CheckBox(label, $/bool)` | `Switch(label, $/bool, description?)` | `Select(label, options, value=$/str, searchable?)` | `Segmented(label, options, value=$/str)` | `ChoicePicker(label?, variant?, options, value=$/list, displayStyle?)` | `KvEditor($/entries, title?, keyLabel?, valueLabel?, keyPlaceholder?, valuePlaceholder?, addLabel?, maxItems?)`',
+  '  - Controls & Reactive Math: `Button(child, variant?, action)` | `TextField(label, $/str, placeholder?, variant?)` | `Slider(label, min, max, $/val, steps?)` | `CheckBox(label, $/bool)` | `Switch(label, $/bool, description?)` | `Select(label, options, value=$/str, placeholder?, searchable?)` | `Segmented(label, options, value=$/str)` | `ChoicePicker(label?, variant?, options, value=$/list, displayStyle?)` | `KvEditor($/entries, title?, keyLabel?, valueLabel?, keyPlaceholder?, valuePlaceholder?, addLabel?, maxItems?)`',
   '  - Functions: `calc(expr, vars?, decimals?)` (`+ - * / ^ % ? : == != < <= > >= && ||`, `pow/sqrt/exp/log/ln/log10/abs/min/max/clamp/round/floor/ceil/sin/cos/tan/pmt`), `cond`, `lookup`, `concat`, `eq`, `gt`, `lt`, `includes`, `not`, `and`, `or`, `sum`/`avg`/`min`/`max`/`count`, `formatNumber`, `formatCurrency`, `formatDate`, `formatString`, `pluralize`.',
   '- Example:',
   '```',
@@ -605,9 +605,10 @@ export function apply(ctx: Context, config: Config = {}): void {
       const rawId =
         typeof session?.id === 'string' && session.id.trim() !== ''
           ? session.id.trim()
-          : typeof session?.id === 'number'
+          : typeof session?.id === 'number' && Number.isFinite(session.id)
             ? session.id
             : session?.header?.id
+      if (typeof rawId === 'number' && !Number.isFinite(rawId)) return
       if (typeof rawId !== 'string' && typeof rawId !== 'number') return
       const sid = String(rawId).trim()
       if (sid === '') return

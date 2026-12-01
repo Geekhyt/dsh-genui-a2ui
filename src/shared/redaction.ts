@@ -539,7 +539,8 @@ export function referencesObscuredPointer(
   depth = 0,
   templatePrefixes?: ReadonlySet<string>,
 ): boolean {
-  if (obscured.size === 0 || depth > 8 || node === null || node === undefined) return false
+  if (obscured.size === 0 || node === null || node === undefined) return false
+  if (depth > 24) return true
   if (typeof node === 'string') {
     for (const ptr of extractInterpolatedPointers(node)) {
       if (isPointerObscuredInScope(ptr, obscured, templatePrefixes)) return true

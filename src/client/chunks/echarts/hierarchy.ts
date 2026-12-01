@@ -46,11 +46,19 @@ export function buildHierarchyChartOption(
         isCompact || (containerWidth !== undefined && containerWidth > 0 && containerWidth < 460)
       const estSunW = chartWidth(580)
       const estHeight = chartHeight
-      const measureDepth = (nodes: readonly Record<string, unknown>[]): number => {
+      const measureDepth = (
+        nodes: readonly Record<string, unknown>[],
+        depth = 0,
+        seen = new Set<object>(),
+      ): number => {
+        if (depth >= 16) return 0
         let maxD = 0
         for (const n of nodes) {
+          if (seen.has(n)) continue
+          seen.add(n)
           const kids = Array.isArray(n.children) ? (n.children as Record<string, unknown>[]) : []
-          maxD = Math.max(maxD, kids.length > 0 ? 1 + measureDepth(kids) : 1)
+          maxD = Math.max(maxD, kids.length > 0 ? 1 + measureDepth(kids, depth + 1, seen) : 1)
+          seen.delete(n)
         }
         return maxD
       }

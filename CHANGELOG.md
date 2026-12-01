@@ -2,6 +2,32 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.14] - 2026-12-02
+
+### Security & Hardening
+- **HITL `a2ui_ask` Generation Token Fencing & Surface Scope Enforcement (`src/host/ask-tool.ts`, `src/client/shell/AskToolView.tsx`, `src/shared/a2ui-message.ts`, `src/shared/wire-types.ts`)**:
+  - Added deterministic `computeAskUiToken()` generation tokens and per-generation UI submit keys so stale in-flight replies from a superseded duplicate `callId` can never settle the newer ask instance, and enforced `allowedSurfaceIds` rejection on `input.surfaceId`.
+  - Replaced flat session-wide obscured pointer scrubbing with per-surface `obscuredPointersBySurface` isolation so secrets on unrelated surfaces are still redacted from `userMessage`/`context`/`dataModels` without erasing benign same-path fields on the active surface.
+- **Fail-Closed Redaction, Prototype Depth Guard & Delete/Recreate `KvEditor` Tracking (`src/shared/redaction.ts`, `src/shared/express-preprocess.ts`, `src/host/generator.ts`)**:
+  - Switched `referencesObscuredPointer()` (depth > 24) and `findDangerousCompiledKey()` (depth > 48) from fail-open to fail-closed, and rewrote `recordRedactionMessages()` prescan to per-generation lookahead bounded by `deleteSurface`/`createSurface`.
+- **Streaming Validation, SVG Sanitizer & Draft Persistence Hardening (`src/client/runtime/streaming.ts`, `src/client/mermaid-safe.ts`, `src/client/persistence.ts`, `src/client/shell/LazySurfaceGroupView.tsx`)**:
+  - Enforced `maxSurfacesPerCall` and post-error incremental validation in `StreamingExpressSession`; hardened `assertSafeSvg()` against quote-adjacent event handlers and `<style>@import`/external `url()`; added strict tag allowlist verification in `isSafeStaticSvgImage()` when `DOMParser` is unavailable.
+  - Encoded `draftKeyOf()` segments with `encodeURIComponent` to prevent `::` delimiter collisions across `a2ui_ask` drafts, preserved in-memory drafts on `QuotaExceededError`, and surfaced streaming chunk load errors with retry in `A2uiAskDockView`.
+- **Supply Chain, Release Job Isolation & Static Invariants (`scripts/verify-tla.mjs`, `.github/workflows/release.yml`, `scripts/check-invariants.mjs`, `biome.json`)**:
+  - Pinned SHA-256 verification (`TLA2TOOLS_SHA256`) on `tla2tools.jar` downloads and cached runs; split `.github/workflows/release.yml` into read-only `verify` and privileged `release` jobs; promoted Biome `noExplicitAny` to `error`; closed AST bypasses for dynamic `eval`/`Function`/`insertAdjacentHTML`/bracket `innerHTML`, `export ... from` shell boundary re-exports, destructured `useEffect` aliases, and `self.localStorage`.
+
+### Fixed
+- **Compiler, Currency Guard & Prompt Fast-Path Parity (`src/shared/calc-engine.ts`, `src/shared/express-preprocess.ts`, `src/shared/markdown-currency.ts`, `src/host/depth-diagnostics.ts`, `src/index.ts`)**:
+  - Preserved exact IEEE-754 safe integers in `evaluateCalcExpression()`, stopped `flattenChainedCalc()` from rewriting boolean `true`/`false`, fixed multiline `+` desugaring, fixed `$/` expansion-size scanning and spaced `=` depth diagnostics, fixed inline ```` ```foo``` ```` / `$0$` / indented fence / `$100M($x+1$)` edge cases in `escapeCurrencyDollarsForMarkdown()`, and aligned Fast-Path `Select` / `Button` signatures in `A2UI_SYSTEM_GUIDANCE`.
+- **Catalog, ECharts & Mermaid Numeric/Cyclic Guards (`src/client/catalog/v4-helpers.ts`, `src/client/catalog/v5-helpers.ts`, `src/client/catalog/v6-helpers.ts`, `src/client/chunks/echarts/shared.ts`, `src/client/chunks/echarts/hierarchy.ts`, `src/client/chunks/echarts/scale-helpers.ts`, `src/client/chunks/mermaid-chunk.ts`)**:
+  - Added backtracking cycle detection + max depth `16` to hierarchy tree normalizers/builders, guarded float64 span overflow in `clampRangeSliderBounds`/`computeHistogramBins`/`normalizeCategorySegments`/`normalizeMatrixData`/`normalizeScheduleItems`, rejected invalid slash calendar rollovers (e.g., `2025/02/31`), bounded `normalizeIsoDate()` numeric timestamps to years `1000..9999`, and added a 15s timeout guard around `mermaid.render()`.
+
+### Changed
+- **Bundle Trimming, Dead Dependency Removal & Formal Spec Sync (`build/preset.ts`, `src/client/chunks/echarts-chunk.ts`, `package.json`, `specs/AskLifecycle.tla`, `specs/AskLifecycle.cfg`, `scripts/eval-llm.mjs`, `SECURITY.md`)**:
+  - Removed banned dead devDependency `react-aria-components` and 2 dead `[data-focus-visible]` CSS selectors; narrowed ECharts `VisualMapComponent` to `VisualMapContinuousComponent` (`lib/client.echarts.js`: `923.06 → 915.63 kB`) and stubbed unreachable Mermaid `swimlanes`/`diagram` chunks (`lib/client.mermaid.js`: `2,672.47 → 2,514.27 kB`, `-158.2 kB`).
+  - Upgraded `AskLifecycle.tla` to `MaxPending = 2` with explicit `callGen` modeling and `NoStaleGenerationSettle` (mutation-checked, `50,164` distinct states), updated `SECURITY.md` (`0.5.x`, 64 components / 28 functions) and dynamic case counts in `scripts/eval-llm.mjs`, and added 16 behavioral regression tests.
+  - Verified full automated, formal & live release gate on Vitest 5: **50 suites / 309 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs (**70,666** distinct states), **6/6** bundle budgets (`lib/client.js = 79.81 kB / 22.31 kB gzip`), `eval:check` (`31/31`, `64/64` components), `check:host-api`, **50/50** Dark & Light `qa:visual` runs, and **26/26** live Chrome `qa:e2e` checks.
+
 ## [0.5.13] - 2026-11-27
 
 ### Fixed

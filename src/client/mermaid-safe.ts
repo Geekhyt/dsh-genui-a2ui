@@ -19,7 +19,10 @@ export const ALLOWED_MERMAID_KINDS = [
 const FORBIDDEN_SVG_TAG_RE =
   /<(?:[a-z][a-z0-9._-]*:)?(?:script|iframe|object|embed|applet|meta|base|dialog|animate|animateTransform|animateMotion|animateColor|set|discard|handler|img|image|feImage)\b/i
 
-const TAG_EVENT_HANDLER_RE = /<(?:"[^"]*"|'[^']*'|[^'">])*[\s/]on[a-z]+\s*=/i
+const TAG_ATTR_EVENT_HANDLER_RE = /[\s/]on[a-z]+\s*=/i
+
+const STYLE_EXTERNAL_RE =
+  /@import\b|\burl\s*\(\s*(?:["']?\s*(?:https?:|ftp:|file:|\/\/|javascript:|vbscript:|data:))/i
 
 const OBFUSCATED_URI_RE =
   /(?:javascript|vbscript)\s*:|data\s*:\s*(?:text\/html|image\/svg\+xml|application\/xhtml\+xml)/i
@@ -93,7 +96,28 @@ function hasUnsafeUriInTagsOrStyles(svg: string): boolean {
   let styleMatch: RegExpExecArray | null
   while ((styleMatch = STYLE_BLOCK_RE.exec(svg)) !== null) {
     const body = styleMatch[1] ?? ''
-    if (OBFUSCATED_URI_RE.test(body) || OBFUSCATED_URI_RE.test(decodeHtmlEntities(body))) {
+    const decodedBody = decodeHtmlEntities(body)
+    if (
+      OBFUSCATED_URI_RE.test(body) ||
+      OBFUSCATED_URI_RE.test(decodedBody) ||
+      STYLE_EXTERNAL_RE.test(body) ||
+      STYLE_EXTERNAL_RE.test(decodedBody)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function stripTagNameAndQuotedValues(tag: string): string {
+  return tag.replace(/^<[^\s/>]+/, '').replace(/"[^"]*"|'[^']*'/g, ' ')
+}
+
+function hasEventHandlerAttrInTags(svg: string): boolean {
+  TAG_OPEN_RE.lastIndex = 0
+  let tagMatch: RegExpExecArray | null
+  while ((tagMatch = TAG_OPEN_RE.exec(svg)) !== null) {
+    if (TAG_ATTR_EVENT_HANDLER_RE.test(stripTagNameAndQuotedValues(tagMatch[0]))) {
       return true
     }
   }
@@ -103,7 +127,7 @@ function hasUnsafeUriInTagsOrStyles(svg: string): boolean {
 export function assertSafeSvg(svg: string): void {
   if (
     FORBIDDEN_SVG_TAG_RE.test(svg) ||
-    TAG_EVENT_HANDLER_RE.test(svg) ||
+    hasEventHandlerAttrInTags(svg) ||
     hasUnsafeUriInTagsOrStyles(svg)
   ) {
     throw new Error('Mermaid SVG failed sanitization check; refusing to render')
@@ -183,8 +207,22 @@ const SAFE_STATIC_SVG_TAGS = new Set([
 
 const UNSAFE_ATTR_PROTOCOL_RE = /^\s*(?:javascript|vbscript|data|blob|file)\s*:/i
 
+const OPEN_TAG_NAME_RE = /<\s*(?!\/|!|\?)(?:[a-z][a-z0-9._-]*:)?([a-z][a-z0-9._-]*)/gi
+
+function verifyStaticSvgTagsWithoutDomParser(body: string): boolean {
+  let sawSvgRoot = false
+  OPEN_TAG_NAME_RE.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = OPEN_TAG_NAME_RE.exec(body)) !== null) {
+    const tagName = (m[1] ?? '').toLowerCase()
+    if (!SAFE_STATIC_SVG_TAGS.has(tagName)) return false
+    if (tagName === 'svg') sawSvgRoot = true
+  }
+  return sawSvgRoot
+}
+
 function verifyStaticSvgWithDomParser(body: string): boolean {
-  if (typeof DOMParser === 'undefined') return true
+  if (typeof DOMParser === 'undefined') return verifyStaticSvgTagsWithoutDomParser(body)
   try {
     const doc = new DOMParser().parseFromString(body, 'image/svg+xml')
     if (!doc?.documentElement) return false

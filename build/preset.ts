@@ -24,11 +24,10 @@ const STREAMING_COMPILER_ONLY = /^(@a2ui\/agent|antlr4ng)(\/|$)/
 
 const ARIA_FORBIDDEN = /^react-aria-components(\/|$)/
 
-const RUNTIME_CHUNK_ONLY =
-  /^(@a2ui\/(web_core|react|agent)|antlr4ng|@tanstack\/react-table|react-aria-components)(\/|$)/
+const RUNTIME_CHUNK_ONLY = /^(@a2ui\/(web_core|react|agent)|antlr4ng|@tanstack\/react-table)(\/|$)/
 
 const MERMAID_FORBIDDEN_DIAGRAM_RE =
-  /(?:^|\/)(?:abnfDiagram|architectureDiagram|blockDiagram|c4Diagram|cynefinDiagram|ebnfDiagram|infoDiagram|ishikawaDiagram|kanban-definition|pegDiagram|railroadDiagram|requirementDiagram|sankeyDiagram|swimlanesDiagram|vennDiagram|wardleyDiagram)(?:-[A-Za-z0-9]+)?\.mjs$/
+  /(?:^|\/)(?:abnfDiagram|architectureDiagram|blockDiagram|c4Diagram|cynefinDiagram|diagram|ebnfDiagram|infoDiagram|ishikawaDiagram|kanban-definition|pegDiagram|railroadDiagram|requirementDiagram|sankeyDiagram|swimlanes|swimlanesDiagram|vennDiagram|wardleyDiagram)(?:-[A-Za-z0-9]+)?\.mjs$/
 
 const MAX_MAIN_CLIENT_BYTES = 100 * 1024
 
@@ -258,6 +257,7 @@ function sharedBrowserPlugins(id: string, options: BrowserPluginOptions) {
         if (modId === MERMAID_STUB_ID) {
           return [
             'export const diagram = {};',
+            'export const render = () => {};',
             'export default { renderToString: (expr) => String(expr ?? "") };',
           ].join('\n')
         }
@@ -521,7 +521,7 @@ function cssInlinePlugin(id: string) {
       if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
       const rest = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
       const isModule = rest.startsWith('module:')
-      const file = files.get(virtualId) ?? rest.slice(isModule ? 7 : 7)
+      const file = files.get(virtualId) ?? rest.slice(7)
       const addWatch = (f: string) => {
         ;(this as unknown as { addWatchFile(dep: string): void }).addWatchFile(f)
       }

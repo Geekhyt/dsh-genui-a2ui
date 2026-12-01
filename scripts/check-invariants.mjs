@@ -734,6 +734,74 @@ export function checkTsInvariants(source, relPath) {
     }
 
     if (
+      ts.isExportDeclaration(node) &&
+      !node.isTypeOnly &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      const spec = node.moduleSpecifier.text
+      if (spec === 'react-aria-components' || spec.startsWith('react-aria-components/')) {
+        report(
+          'no-react-aria-components',
+          node,
+          'react-aria-components is banned in src/; use native accessible HTML/ARIA controls to keep runtime bundles lean.',
+        )
+      }
+      if (
+        isShell &&
+        (isPackageMatch(spec, SHELL_FORBIDDEN_PACKAGES) ||
+          /(?:^|\/)(?:runtime|catalog|chunks|host)\//.test(spec))
+      ) {
+        report(
+          'shell-runtime-boundary',
+          node,
+          `Cold-boot shell "${relPath}" must not re-export "${spec}"; use lazy chunk-loader or "export type".`,
+        )
+      }
+    }
+
+    if (
+      isShell &&
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length >= 1 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      const spec = node.arguments[0].text
+      if (
+        isPackageMatch(spec, SHELL_FORBIDDEN_PACKAGES) ||
+        /(?:^|\/)(?:runtime|catalog|chunks|host)\//.test(spec)
+      ) {
+        report(
+          'shell-runtime-boundary',
+          node,
+          `Cold-boot shell "${relPath}" must not dynamically import "${spec}"; load chunks through src/client/chunk-loader.ts.`,
+        )
+      }
+    }
+
+    if (
+      relPath !== 'src/client/dom-hooks.ts' &&
+      ts.isBindingElement(node) &&
+      node.parent &&
+      ts.isObjectBindingPattern(node.parent)
+    ) {
+      const propName =
+        node.propertyName && ts.isIdentifier(node.propertyName)
+          ? node.propertyName.text
+          : ts.isIdentifier(node.name)
+            ? node.name.text
+            : ''
+      if (propName === 'useEffect' || propName === 'useLayoutEffect') {
+        report(
+          'no-useeffect-outside-dom-hooks',
+          node,
+          `Destructuring "${propName}" is restricted strictly to src/client/dom-hooks.ts.`,
+        )
+      }
+    }
+
+    if (
       relPath !== 'src/client/dom-hooks.ts' &&
       ts.isCallExpression(node) &&
       ((ts.isIdentifier(node.expression) &&
@@ -760,12 +828,24 @@ export function checkTsInvariants(source, relPath) {
         ts.isPropertyAccessExpression(node) &&
         node.name.text === 'localStorage' &&
         ts.isIdentifier(node.expression) &&
-        (node.expression.text === 'window' || node.expression.text === 'globalThis')
+        (node.expression.text === 'window' ||
+          node.expression.text === 'globalThis' ||
+          node.expression.text === 'self')
       ) {
         report(
           'no-direct-localstorage',
           node,
-          'Direct window/globalThis.localStorage access is forbidden outside src/client/persistence.ts.',
+          'Direct window/globalThis/self.localStorage access is forbidden outside src/client/persistence.ts.',
+        )
+      } else if (
+        ts.isElementAccessExpression(node) &&
+        ts.isStringLiteral(node.argumentExpression) &&
+        node.argumentExpression.text === 'localStorage'
+      ) {
+        report(
+          'no-direct-localstorage',
+          node,
+          'Bracketed localStorage access is forbidden outside src/client/persistence.ts.',
         )
       }
     }
@@ -999,12 +1079,30 @@ export function checkTsInvariants(source, relPath) {
       }
     }
 
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'eval'
-    ) {
-      report('security-no-dangerous-sinks', node, 'Direct eval() is forbidden.')
+    if (ts.isCallExpression(node)) {
+      const expr = node.expression
+      if (
+        (ts.isIdentifier(expr) && expr.text === 'eval') ||
+        (ts.isPropertyAccessExpression(expr) &&
+          expr.name.text === 'eval' &&
+          ts.isIdentifier(expr.expression) &&
+          (expr.expression.text === 'window' ||
+            expr.expression.text === 'globalThis' ||
+            expr.expression.text === 'self')) ||
+        (ts.isParenthesizedExpression(expr) &&
+          ts.isBinaryExpression(expr.expression) &&
+          expr.expression.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+          ts.isIdentifier(expr.expression.right) &&
+          expr.expression.right.text === 'eval')
+      ) {
+        report('security-no-dangerous-sinks', node, 'Direct or indirect eval() is forbidden.')
+      }
+      if (ts.isIdentifier(expr) && expr.text === 'Function') {
+        report('security-no-dangerous-sinks', node, 'Dynamic Function() is forbidden.')
+      }
+      if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'insertAdjacentHTML') {
+        report('security-no-dangerous-sinks', node, 'insertAdjacentHTML() is forbidden.')
+      }
     }
 
     if (
@@ -1018,14 +1116,17 @@ export function checkTsInvariants(source, relPath) {
     if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isPropertyAccessExpression(node.left) &&
-      (node.left.name.text === 'innerHTML' || node.left.name.text === 'outerHTML')
+      ((ts.isPropertyAccessExpression(node.left) &&
+        (node.left.name.text === 'innerHTML' || node.left.name.text === 'outerHTML')) ||
+        (ts.isElementAccessExpression(node.left) &&
+          ts.isStringLiteral(node.left.argumentExpression) &&
+          (node.left.argumentExpression.text === 'innerHTML' ||
+            node.left.argumentExpression.text === 'outerHTML')))
     ) {
-      report(
-        'security-no-dangerous-sinks',
-        node,
-        `Direct assignment to .${node.left.name.text} is forbidden.`,
-      )
+      const sinkName = ts.isPropertyAccessExpression(node.left)
+        ? node.left.name.text
+        : node.left.argumentExpression.text
+      report('security-no-dangerous-sinks', node, `Direct assignment to .${sinkName} is forbidden.`)
     }
 
     if (

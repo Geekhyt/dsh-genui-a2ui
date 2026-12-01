@@ -301,7 +301,7 @@ export function sanitizeDataModel(
 }
 
 function draftKeyOf(sessionId: string, surfaceId: string, fingerprint: string): string {
-  return `${sessionId}::${surfaceId}::${fingerprint}`
+  return `${encodeURIComponent(sessionId)}::${encodeURIComponent(surfaceId)}::${encodeURIComponent(fingerprint)}`
 }
 
 function readDraftList(): DraftEntry[] {
@@ -356,7 +356,7 @@ export function removeSurfaceDraft(
 
 export function removeSurfaceDraftsBySurface(sessionId: string, surfaceId: string): void {
   if (!sessionId || !surfaceId) return
-  const prefix = `${sessionId}::${surfaceId}::`
+  const prefix = `${encodeURIComponent(sessionId)}::${encodeURIComponent(surfaceId)}::`
   const prev = readDraftList()
   const next = prev.filter((e) => !e.key.startsWith(prefix))
   if (next.length !== prev.length) {
@@ -364,19 +364,41 @@ export function removeSurfaceDraftsBySurface(sessionId: string, surfaceId: strin
   }
 }
 
-function writeDraftList(entries: DraftEntry[]): void {
+function writeDraftList(entries: DraftEntry[], bestEffort = false): void {
   const working = [...entries]
   let payload = JSON.stringify(working)
   while (working.length > 1 && payload.length > MAX_TOTAL_DRAFT_CHARS) {
     working.shift()
     payload = JSON.stringify(working)
   }
-  while (!writeStorage(DRAFTS_STORAGE_KEY, payload) && working.length > 1) {
-    working.shift()
-    payload = JSON.stringify(working)
+  if (bestEffort) {
+    if (writeStorage(DRAFTS_STORAGE_KEY, payload)) {
+      shared.cachedDraftsRaw = payload
+      shared.cachedDraftsList = working
+    } else {
+      memoryFallback.set(DRAFTS_STORAGE_KEY, payload)
+      shared.cachedDraftsRaw = payload
+      shared.cachedDraftsList = working
+    }
+    return
   }
-  shared.cachedDraftsRaw = payload
-  shared.cachedDraftsList = working
+  const fullWorking = [...working]
+  const fullPayload = payload
+  let persisted = writeStorage(DRAFTS_STORAGE_KEY, payload)
+  while (!persisted && working.length > 1) {
+    const dropCount = Math.max(1, Math.floor(working.length / 4))
+    working.splice(0, Math.min(dropCount, working.length - 1))
+    payload = JSON.stringify(working)
+    persisted = writeStorage(DRAFTS_STORAGE_KEY, payload)
+  }
+  if (persisted) {
+    shared.cachedDraftsRaw = payload
+    shared.cachedDraftsList = working
+  } else {
+    memoryFallback.set(DRAFTS_STORAGE_KEY, fullPayload)
+    shared.cachedDraftsRaw = fullPayload
+    shared.cachedDraftsList = fullWorking
+  }
 }
 
 export function loadSurfaceDraft(
@@ -393,7 +415,7 @@ export function loadSurfaceDraft(
   if (idx !== entries.length - 1) {
     entries.splice(idx, 1)
     entries.push({ ...hit, updatedAt: Date.now() })
-    writeDraftList(entries)
+    writeDraftList(entries, true)
   }
   return hit.data
 }

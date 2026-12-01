@@ -70,3 +70,17 @@ export function getUpdateDataModelPayload(
     value: rec.updateDataModel.value,
   }
 }
+
+export function computeAskUiToken(ui: string): string {
+  const normalized = ui.trim()
+  let h1 = 0x811c9dc5
+  let h2 = 0x01000193
+  for (let i = 0; i < normalized.length; i += 1) {
+    const c = normalized.charCodeAt(i)
+    h1 ^= c
+    h1 = Math.imul(h1, 0x01000193)
+    h2 ^= c + ((i & 0xff) << 8)
+    h2 = Math.imul(h2, 0x85ebca6b)
+  }
+  return `${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}_${normalized.length}`
+}
