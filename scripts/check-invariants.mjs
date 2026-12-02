@@ -1283,7 +1283,7 @@ export function checkTsInvariants(source, relPath) {
     }
 
     if (
-      (relPath === 'src/host/ask-tool.ts' || relPath === 'src/shared/redaction.ts') &&
+      relPath.startsWith('src/') &&
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
       /isKvSecret/i.test(node.left.getText(sf)) &&

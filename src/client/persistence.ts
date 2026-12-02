@@ -1,12 +1,11 @@
-import { isDangerousObjectKey, isSecretKey } from '../shared/constants.ts'
+import { isDangerousObjectKey } from '../shared/constants.ts'
 import {
   collectSecretsFromNode,
   escapeJsonPointerSegment,
   isPointerObscured,
   isPointerObscuredOrParent,
-  isScrubbableNumericSecret,
   normalizePointerPath,
-  scrubSecretString,
+  sanitizeStructuredObject,
 } from '../shared/redaction.ts'
 import { notifySubscribers } from './notify.ts'
 
@@ -247,60 +246,14 @@ export function sanitizeDataModel(
   const blockedExact = new Set<string>()
   const blockedSubstrings = new Set<string>()
   collectSecretsFromNode(value, blocked, blockedExact, blockedSubstrings, false)
-
-  const walk = (node: unknown, currentPath: string, depth: number): unknown => {
-    if (depth > 8) return undefined
-    if (blocked.size > 0 && isPointerObscured(currentPath, blocked)) return undefined
-    if (typeof node === 'string') {
-      if (blockedExact.size === 0 && blockedSubstrings.size === 0) return node
-      return scrubSecretString(node, blockedExact, blockedSubstrings)
-    }
-    if (typeof node === 'number' && isScrubbableNumericSecret(node, blockedExact)) {
-      return undefined
-    }
-    if (Array.isArray(node)) {
-      const out: unknown[] = []
-      for (let idx = 0; idx < node.length; idx++) {
-        const cleaned = walk(
-          node[idx],
-          currentPath === '/' ? `/${idx}` : `${currentPath}/${idx}`,
-          depth + 1,
-        )
-        if (cleaned !== undefined) out.push(cleaned)
-      }
-      return out
-    }
-    if (typeof node === 'object' && node !== null) {
-      const rec = node as Record<string, unknown>
-      const isKvSecretEntry =
-        (typeof rec.key === 'string' && isSecretKey(rec.key)) ||
-        (typeof rec.name === 'string' && isSecretKey(rec.name))
-      const out: Record<string, unknown> = {}
-      for (const [k, v] of Object.entries(rec)) {
-        if (isDangerousObjectKey(k) || isSecretKey(k)) continue
-        if (isKvSecretEntry && k === 'value') continue
-        const escK = escapeJsonPointerSegment(k)
-        const childPath = currentPath === '/' ? `/${escK}` : `${currentPath}/${escK}`
-        if (blocked.size > 0 && isPointerObscured(childPath, blocked)) continue
-        const cleaned = walk(v, childPath, depth + 1)
-        if (cleaned !== undefined) {
-          Object.defineProperty(out, k, {
-            value: cleaned,
-            enumerable: true,
-            writable: true,
-            configurable: true,
-          })
-        }
-      }
-      return out
-    }
-    return node
-  }
-
-  return (walk(value, '/', 0) as Record<string, unknown>) ?? {}
+  return sanitizeStructuredObject(value, {
+    obscuredPointers: blocked,
+    blockedExact,
+    blockedSubstrings,
+  })
 }
 
-function draftKeyOf(sessionId: string, surfaceId: string, fingerprint: string): string {
+export function draftKeyOf(sessionId: string, surfaceId: string, fingerprint: string): string {
   return `${encodeURIComponent(sessionId)}::${encodeURIComponent(surfaceId)}::${encodeURIComponent(fingerprint)}`
 }
 
@@ -364,23 +317,12 @@ export function removeSurfaceDraftsBySurface(sessionId: string, surfaceId: strin
   }
 }
 
-function writeDraftList(entries: DraftEntry[], bestEffort = false): void {
+function writeDraftList(entries: DraftEntry[]): void {
   const working = [...entries]
   let payload = JSON.stringify(working)
   while (working.length > 1 && payload.length > MAX_TOTAL_DRAFT_CHARS) {
     working.shift()
     payload = JSON.stringify(working)
-  }
-  if (bestEffort) {
-    if (writeStorage(DRAFTS_STORAGE_KEY, payload)) {
-      shared.cachedDraftsRaw = payload
-      shared.cachedDraftsList = working
-    } else {
-      memoryFallback.set(DRAFTS_STORAGE_KEY, payload)
-      shared.cachedDraftsRaw = payload
-      shared.cachedDraftsList = working
-    }
-    return
   }
   const fullWorking = [...working]
   const fullPayload = payload
@@ -411,13 +353,7 @@ export function loadSurfaceDraft(
   const entries = readDraftList()
   const idx = entries.findIndex((e) => e.key === targetKey)
   if (idx < 0) return null
-  const hit = entries[idx]!
-  if (idx !== entries.length - 1) {
-    entries.splice(idx, 1)
-    entries.push({ ...hit, updatedAt: Date.now() })
-    writeDraftList(entries, true)
-  }
-  return hit.data
+  return entries[idx]!.data
 }
 
 export function saveSurfaceDraft(

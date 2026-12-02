@@ -10,6 +10,7 @@ import { loadRuntimeChunk, loadStreamingChunk } from '../src/client/chunk-loader
 import { useEChartsMount } from '../src/client/dom-hooks.ts'
 import { isSafeStaticSvgImage } from '../src/client/mermaid-safe.ts'
 import {
+  computeMessagesFingerprint,
   loadSurfaceDraft,
   resetPersistenceForTests,
   saveSurfaceDraft,
@@ -640,5 +641,48 @@ describe('Real Interactive DOM Convergence Tests (happy-dom + React 18)', () => 
       createOpt?.click()
     })
     expect(container.textContent).toContain('edge-tag')
+  })
+
+  it('flushes pending debounced drafts from an editable session when switching to a readOnly session on the same SurfaceGroupView', () => {
+    const sessions = new SurfaceSessions()
+    const messagesA = sessions.compile(
+      'dom-flush-a',
+      'surface("s-draft")\n$/note = "initial"\nroot = Card(TextField(label="Note", value=$/note))',
+    )
+    const messagesB = sessions.compile('dom-flush-b', 'surface("s-other")\nroot = Text("ReadOnly")')
+    const fpA = computeMessagesFingerprint(messagesA)
+
+    const mounted = mount(
+      <SurfaceGroupView messages={messagesA} sessionId="sess-edit-a" readOnly={false} />,
+    )
+    const input = mounted.container.querySelector<HTMLInputElement>('input')
+    expect(input).not.toBeNull()
+
+    act(() => {
+      setNativeInputValue(input!, 'first-sync-save')
+    })
+    act(() => {
+      setNativeInputValue(input!, 'second-debounced-save')
+    })
+
+    mounted.rerender(
+      <SurfaceGroupView messages={messagesB} sessionId="sess-ro-b" readOnly={true} />,
+    )
+    expect(loadSurfaceDraft('sess-edit-a', 's-draft', fpA)).toEqual({
+      note: 'second-debounced-save',
+    })
+  })
+
+  it('keeps loadSurfaceDraft a pure read with zero localStorage writes even on non-tail cache hits', () => {
+    saveSurfaceDraft('sess-pure', 's1', 'fp1', { v: 1 })
+    saveSurfaceDraft('sess-pure', 's2', 'fp1', { v: 2 })
+    const setItemSpy = vi.spyOn(window.localStorage, 'setItem')
+    try {
+      expect(loadSurfaceDraft('sess-pure', 's1', 'fp1')).toEqual({ v: 1 })
+      expect(loadSurfaceDraft('sess-pure', 's2', 'fp1')).toEqual({ v: 2 })
+      expect(setItemSpy).not.toHaveBeenCalled()
+    } finally {
+      setItemSpy.mockRestore()
+    }
   })
 })

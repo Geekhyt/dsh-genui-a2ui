@@ -51,6 +51,7 @@ import { useRuntimeMessages } from '../i18n.ts'
 import { notifySubscribers } from '../notify.ts'
 import {
   computeMessagesFingerprint,
+  draftKeyOf,
   loadSurfaceDraft,
   normalizePointerPath,
   removeSurfaceDraft,
@@ -640,7 +641,7 @@ export class SurfaceSessionStore {
     fp: string,
     rootVal: Record<string, unknown>,
   ): void {
-    const key = `${sid}::${surface.id}::${fp}`
+    const key = draftKeyOf(sid, surface.id, fp)
     const commit = () => {
       this.pendingDraftWrites.delete(key)
       if (
@@ -759,22 +760,26 @@ export class SurfaceSessionStore {
       messages.length >= prevCount &&
       prev.every((msg, idx) => idx >= prevCount || messages[idx] === msg)
 
+    const switchingSession = this.sessionId !== undefined && this.sessionId !== options.sessionId
+    if (
+      !options.skipDraftIo &&
+      !this.readOnly &&
+      !this.streaming &&
+      this.fingerprint !== '' &&
+      (switchingSession ||
+        (!options.readOnly &&
+          !options.streaming &&
+          isExtension &&
+          this.fingerprint !== options.fingerprint))
+    ) {
+      this.flushPendingDraftWrites()
+    }
     if (options.readOnly || options.streaming) {
       this.cancelPendingDraftWrites()
     } else if (options.readOnlySurfaceIds !== undefined) {
       for (const roId of options.readOnlySurfaceIds) {
         this.cancelPendingDraftWrites(roId)
       }
-    }
-    if (
-      !options.skipDraftIo &&
-      !options.readOnly &&
-      !options.streaming &&
-      this.fingerprint !== '' &&
-      ((isExtension && this.fingerprint !== options.fingerprint) ||
-        (this.sessionId !== undefined && this.sessionId !== options.sessionId))
-    ) {
-      this.flushPendingDraftWrites()
     }
     this.streaming = options.streaming
     this.readOnly = options.readOnly
@@ -861,7 +866,7 @@ export class SurfaceSessionStore {
           ) {
             continue
           }
-          const draftKey = `${options.sessionId}::${surface.id}::${options.fingerprint}`
+          const draftKey = draftKeyOf(options.sessionId, surface.id, options.fingerprint)
           if (this.restoredDraftKeys.has(draftKey)) continue
           this.restoredDraftKeys.add(draftKey)
           const draft = loadSurfaceDraft(options.sessionId, surface.id, options.fingerprint)

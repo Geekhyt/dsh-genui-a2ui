@@ -1,4 +1,4 @@
-import { isSecretKey } from './constants.ts'
+import { isDangerousObjectKey, isSecretKey } from './constants.ts'
 
 export function escapeJsonPointerSegment(key: string): string {
   return key.replace(/~/g, '~0').replace(/\//g, '~1')
@@ -700,4 +700,98 @@ export function scrubSecretString(
     }
   }
   return out
+}
+
+export interface SanitizeStructuredOptions {
+  readonly obscuredPointers?: ReadonlySet<string> | undefined
+  readonly blockedExact?: ReadonlySet<string> | undefined
+  readonly blockedSubstrings?: ReadonlySet<string> | undefined
+  readonly stripPerSurfaceRoot?: boolean | undefined
+  readonly maxStringLen?: number | undefined
+  readonly maxArrayLen?: number | undefined
+  readonly maxKeys?: number | undefined
+}
+
+export function sanitizeStructuredObject(
+  value: unknown,
+  options: SanitizeStructuredOptions = {},
+): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const blocked = options.obscuredPointers
+  const exactSet = options.blockedExact
+  const subSet = options.blockedSubstrings
+  const hasBlocked = blocked !== undefined && blocked.size > 0
+  const hasExact = exactSet !== undefined && exactSet.size > 0
+  const hasSub = subSet !== undefined && subSet.size > 0
+  const maxStringLen = options.maxStringLen ?? Number.POSITIVE_INFINITY
+  const maxArrayLen = options.maxArrayLen ?? Number.POSITIVE_INFINITY
+  const maxKeys = options.maxKeys ?? Number.POSITIVE_INFINITY
+
+  const walk = (
+    node: unknown,
+    path: string,
+    depth: number,
+    isSurfaceRootLevel: boolean,
+  ): unknown => {
+    if (depth > 8) return undefined
+    if (hasBlocked && path !== '' && isPointerObscured(path, blocked)) return undefined
+    if (typeof node === 'string') {
+      const scrubbed =
+        !hasExact && !hasSub
+          ? node
+          : scrubSecretString(node, exactSet ?? new Set(), subSet ?? new Set())
+      if (scrubbed === undefined) return undefined
+      return scrubbed.length > maxStringLen ? scrubbed.slice(0, maxStringLen) : scrubbed
+    }
+    if (typeof node === 'number' && hasExact && isScrubbableNumericSecret(node, exactSet)) {
+      return undefined
+    }
+    if (Array.isArray(node)) {
+      const out: unknown[] = []
+      const limit = Math.min(node.length, maxArrayLen)
+      for (let idx = 0; idx < limit; idx++) {
+        const childPath = path === '' ? `/${idx}` : `${path}/${idx}`
+        const cleaned = walk(node[idx], childPath, depth + 1, false)
+        if (cleaned !== undefined) out.push(cleaned)
+      }
+      return out
+    }
+    if (typeof node === 'object' && node !== null) {
+      const rec = node as Record<string, unknown>
+      const kvEntryKey = !isSurfaceRootLevel ? extractKvEntryKey(rec) : ''
+      const isKvSecretEntry = kvEntryKey !== '' && isSecretKey(kvEntryKey)
+      const out: Record<string, unknown> = {}
+      let count = 0
+      for (const [k, v] of Object.entries(rec)) {
+        if (count >= maxKeys) break
+        if (isDangerousObjectKey(k)) continue
+        if (isSurfaceRootLevel) {
+          if (typeof v !== 'object' || v === null || Array.isArray(v)) continue
+        } else if (isSecretKey(k)) {
+          continue
+        }
+        if (isKvSecretEntry && isKvValueField(k)) continue
+        const seg = escapeJsonPointerSegment(k)
+        const childPath = isSurfaceRootLevel ? '' : path === '' ? `/${seg}` : `${path}/${seg}`
+        if (hasBlocked && childPath !== '' && isPointerObscured(childPath, blocked)) continue
+        const cleaned = walk(v, childPath, isSurfaceRootLevel ? depth : depth + 1, false)
+        if (cleaned !== undefined) {
+          Object.defineProperty(out, k, {
+            value: cleaned,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          })
+          count += 1
+        }
+      }
+      return out
+    }
+    return node
+  }
+
+  const cleaned = walk(value, '', 0, options.stripPerSurfaceRoot === true)
+  return typeof cleaned === 'object' && cleaned !== null && !Array.isArray(cleaned)
+    ? (cleaned as Record<string, unknown>)
+    : {}
 }

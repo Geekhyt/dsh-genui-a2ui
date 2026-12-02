@@ -321,6 +321,12 @@ describe('Architectural invariant linter (39 rules)', () => {
     )
     expect(kvRedactionParityV.some((v) => v.rule === 'redaction-kv-helper-parity')).toBe(true)
 
+    const kvClientRedactionParityV = checkTsInvariants(
+      `export function scrub(isKvSecretEntry: boolean, k: string) { return isKvSecretEntry && k === 'value' }`,
+      'src/client/persistence.ts',
+    )
+    expect(kvClientRedactionParityV.some((v) => v.rule === 'redaction-kv-helper-parity')).toBe(true)
+
     const sinkBypassV = checkTsInvariants(
       `export function x(el: HTMLElement, s: string) { window.eval(s); (0, eval)(s); Function(s)(); el.insertAdjacentHTML('beforeend', s); (el as Record<string, string>)['innerHTML'] = s }`,
       'src/client/catalog/widgets/BadSinks.tsx',

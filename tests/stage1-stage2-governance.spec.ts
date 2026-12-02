@@ -223,6 +223,10 @@ describe('Stage 2 Evolution: slimmed calc() formula gateway, static validation &
   it('keeps Catalog function surface orthogonal (only 9 DSH semantic functions) and evaluates calc & comparators', () => {
     expect(DSH_FUNCTION_APIS).toHaveLength(28)
     const fnNames = DSH_FUNCTION_APIS.map((f) => f.name)
+    const corePrompt = new SurfaceSessions().promptSnippet('core')
+    for (const fnName of fnNames) {
+      expect(corePrompt, `missing ${fnName} in compacted core prompt`).toContain(`${fnName}(`)
+    }
     expect(fnNames).toContain('calc')
     expect(fnNames).not.toContain('add')
     expect(fnNames).not.toContain('mul')

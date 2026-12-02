@@ -92,3 +92,11 @@ Following `v0.5.6–v0.5.9` (including [ADR-0009](./ADR-0009-modular-chunks-stre
    - `OverlayEscapeStack.tla`: modeled unmanaged host overlay nesting (`OpenHostOverlay`, `FocusUnmanagedHost`, `PressEscapeInUnmanagedHost`) and modal-to-portal-popover Tab focus trapping (`TabInModalWithPortalPopover`, `UnmanagedHostFocusRequiresOpenHost`, `HostOverlayDoesNotBlockNestedManaged`, `PortalTabKeepsPopoverFocus`).
    - `ChunkAndMermaidCache.tla`: verified `in sync` against refactored `createLazyChunkStore` (`runtime`/`streaming`/`echarts`) and Mermaid LRU cache.
    - All newly added invariants were verified able-to-fail via scratch mutation checks before advancing the Sync Anchor in `.agents/skills/formal-verify/SKILL.md`.
+
+## 2026-12-02 Non-Vacuous Invariant Cleanup & Sync Anchor Guard
+
+Following the `v0.5.14` pstack architecture audit:
+
+1. **Removed vacuous invariants**: Removed `NoSecretLeak` from `AskLifecycle.{tla,cfg}` (where `settledWithSecret` and `redactedOnSettle` updated identically in one atomic branch; payload redaction is verified by unified unit tests and repo-wide `redaction-kv-helper-parity`) and removed `lastAction`-only tautologies `PortalTabKeepsPopoverFocus` and `LocalActionNeverClosesModal` from `OverlayEscapeStack.{tla,cfg}`.
+2. **Strengthened `SurfaceTurnLifecycle.tla`**: Parameterized `SwitchSession(nextStream)` over `{"idle", "streaming"}` to model switching from an editable session directly into a streaming or read-only session (matching the flush-before-cancel fix in `src/client/runtime/SurfaceView.tsx`), verified via scratch mutation testing against `NoCrossSessionDirtyDraft`.
+3. **Locked Sync Matrix paths**: Replaced the deleted `src/client/catalog/P0Widgets.tsx` reference in `.agents/skills/formal-verify/SKILL.md` with current overlay sources and added a path-existence assertion in `tests/formal-specs.spec.ts` so future refactors fail fast on stale formal-spec paths.

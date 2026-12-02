@@ -10,14 +10,12 @@ VARIABLES
   uiState,
   inFlight,
   settledCount,
-  settledWithSecret,
-  redactedOnSettle,
   staleAccepted,
   hasTimeout,
   sessionAlive
 
 vars ==
-  <<callState, callGen, activePending, uiState, inFlight, settledCount, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  <<callState, callGen, activePending, uiState, inFlight, settledCount, staleAccepted, hasTimeout, sessionAlive>>
 
 TerminalStates == {"answered", "skipped", "timed_out", "aborted", "disposed"}
 CallStates == {"idle", "waiting"} \cup TerminalStates
@@ -26,8 +24,7 @@ ReplyKinds == {"answer", "skip"}
 Gens == 1..2
 
 ReplyMessages ==
-  [callId: Calls, gen: Gens, kind: {"answer"}, hasSecret: BOOLEAN]
-  \cup [callId: Calls, gen: Gens, kind: {"skip"}, hasSecret: {FALSE}]
+  [callId: Calls, gen: Gens, kind: ReplyKinds]
 
 HasInFlightFor(c) == \E m \in inFlight : m.callId = c
 HasInFlightForGen(c, g) == \E m \in inFlight : m.callId = c /\ m.gen = g
@@ -39,8 +36,6 @@ TypeOK ==
   /\ uiState \in [Calls -> UiStates]
   /\ inFlight \subseteq ReplyMessages
   /\ settledCount \in [Calls -> [Gens -> 0..2]]
-  /\ settledWithSecret \subseteq Calls
-  /\ redactedOnSettle \subseteq Calls
   /\ staleAccepted \in BOOLEAN
   /\ hasTimeout \in [Calls -> BOOLEAN]
   /\ sessionAlive \in BOOLEAN
@@ -52,8 +47,6 @@ Init ==
   /\ uiState = [c \in Calls |-> "hidden"]
   /\ inFlight = {}
   /\ settledCount = [c \in Calls |-> [g \in Gens |-> 0]]
-  /\ settledWithSecret = {}
-  /\ redactedOnSettle = {}
   /\ staleAccepted = FALSE
   /\ hasTimeout = [c \in Calls |-> TRUE]
   /\ sessionAlive = TRUE
@@ -67,7 +60,7 @@ StartAsk(c, bounded) ==
   /\ activePending' = activePending \cup {c}
   /\ uiState' = [uiState EXCEPT ![c] = "open"]
   /\ hasTimeout' = [hasTimeout EXCEPT ![c] = bounded]
-  /\ UNCHANGED <<inFlight, settledCount, settledWithSecret, redactedOnSettle, staleAccepted, sessionAlive>>
+  /\ UNCHANGED <<inFlight, settledCount, staleAccepted, sessionAlive>>
 
 SupersedeDuplicateCall(c) ==
   /\ sessionAlive
@@ -78,17 +71,16 @@ SupersedeDuplicateCall(c) ==
   /\ callGen' = [callGen EXCEPT ![c] = 2]
   /\ uiState' = [uiState EXCEPT ![c] = "open"]
   /\ settledCount' = [settledCount EXCEPT ![c][1] = @ + 1]
-  /\ UNCHANGED <<callState, activePending, inFlight, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  /\ UNCHANGED <<callState, activePending, inFlight, staleAccepted, hasTimeout, sessionAlive>>
 
-UserSubmit(c, kind, hasSecret) ==
+UserSubmit(c, kind) ==
   /\ sessionAlive
   /\ uiState[c] = "open"
   /\ callGen[c] \in Gens
-  /\ (kind = "skip" => ~hasSecret)
   /\ ~HasInFlightForGen(c, callGen[c])
   /\ uiState' = [uiState EXCEPT ![c] = "submitting"]
-  /\ inFlight' = inFlight \cup {[callId |-> c, gen |-> callGen[c], kind |-> kind, hasSecret |-> hasSecret]}
-  /\ UNCHANGED <<callState, callGen, activePending, settledCount, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  /\ inFlight' = inFlight \cup {[callId |-> c, gen |-> callGen[c], kind |-> kind]}
+  /\ UNCHANGED <<callState, callGen, activePending, settledCount, staleAccepted, hasTimeout, sessionAlive>>
 
 DispatchFailRollback(m) ==
   /\ m \in inFlight
@@ -97,7 +89,7 @@ DispatchFailRollback(m) ==
        IF m.gen = callGen[m.callId] /\ uiState[m.callId] = "submitting" /\ callState[m.callId] = "waiting"
        THEN [uiState EXCEPT ![m.callId] = "open"]
        ELSE uiState
-  /\ UNCHANGED <<callState, callGen, activePending, settledCount, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  /\ UNCHANGED <<callState, callGen, activePending, settledCount, staleAccepted, hasTimeout, sessionAlive>>
 
 ServerSettle(m) ==
   /\ m \in inFlight
@@ -107,13 +99,9 @@ ServerSettle(m) ==
                [callState EXCEPT ![m.callId] = IF m.kind = "skip" THEN "skipped" ELSE "answered"]
           /\ activePending' = activePending \ {m.callId}
           /\ settledCount' = [settledCount EXCEPT ![m.callId][m.gen] = @ + 1]
-          /\ settledWithSecret' =
-               IF m.hasSecret THEN settledWithSecret \cup {m.callId} ELSE settledWithSecret
-          /\ redactedOnSettle' =
-               IF m.hasSecret THEN redactedOnSettle \cup {m.callId} ELSE redactedOnSettle
           /\ staleAccepted' = IF m.gen # callGen[m.callId] THEN TRUE ELSE staleAccepted
           /\ UNCHANGED <<uiState>>
-     ELSE /\ UNCHANGED <<callState, activePending, settledCount, settledWithSecret, redactedOnSettle, staleAccepted, uiState>>
+     ELSE /\ UNCHANGED <<callState, activePending, settledCount, staleAccepted, uiState>>
   /\ UNCHANGED <<callGen, hasTimeout, sessionAlive>>
 
 TimeoutFire(c) ==
@@ -122,14 +110,14 @@ TimeoutFire(c) ==
   /\ callState' = [callState EXCEPT ![c] = "timed_out"]
   /\ activePending' = activePending \ {c}
   /\ settledCount' = [settledCount EXCEPT ![c][callGen[c]] = @ + 1]
-  /\ UNCHANGED <<callGen, uiState, inFlight, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  /\ UNCHANGED <<callGen, uiState, inFlight, staleAccepted, hasTimeout, sessionAlive>>
 
 AbortCall(c) ==
   /\ c \in activePending
   /\ callState' = [callState EXCEPT ![c] = "aborted"]
   /\ activePending' = activePending \ {c}
   /\ settledCount' = [settledCount EXCEPT ![c][callGen[c]] = @ + 1]
-  /\ UNCHANGED <<callGen, uiState, inFlight, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  /\ UNCHANGED <<callGen, uiState, inFlight, staleAccepted, hasTimeout, sessionAlive>>
 
 DisposeSession ==
   /\ sessionAlive
@@ -139,13 +127,13 @@ DisposeSession ==
   /\ settledCount' =
        [c \in Calls |-> IF c \in activePending THEN [settledCount[c] EXCEPT ![callGen[c]] = @ + 1] ELSE settledCount[c]]
   /\ activePending' = {}
-  /\ UNCHANGED <<callGen, uiState, inFlight, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout>>
+  /\ UNCHANGED <<callGen, uiState, inFlight, staleAccepted, hasTimeout>>
 
 SyncUiTerminal(c) ==
   /\ callState[c] \in TerminalStates
   /\ uiState[c] # "done"
   /\ uiState' = [uiState EXCEPT ![c] = "done"]
-  /\ UNCHANGED <<callState, callGen, activePending, inFlight, settledCount, settledWithSecret, redactedOnSettle, staleAccepted, hasTimeout, sessionAlive>>
+  /\ UNCHANGED <<callState, callGen, activePending, inFlight, settledCount, staleAccepted, hasTimeout, sessionAlive>>
 
 StutterDone ==
   /\ ~sessionAlive
@@ -156,7 +144,7 @@ StutterDone ==
 Next ==
   \/ \E c \in Calls, b \in BOOLEAN : StartAsk(c, b)
   \/ \E c \in Calls : SupersedeDuplicateCall(c)
-  \/ \E c \in Calls, k \in ReplyKinds, s \in BOOLEAN : UserSubmit(c, k, s)
+  \/ \E c \in Calls, k \in ReplyKinds : UserSubmit(c, k)
   \/ \E m \in inFlight : DispatchFailRollback(m)
   \/ \E m \in inFlight : ServerSettle(m)
   \/ \E c \in Calls : TimeoutFire(c)
@@ -189,9 +177,6 @@ IndefiniteAskNeverTimesOut ==
 
 NoDanglingPendingAfterDispose ==
   ~sessionAlive => activePending = {}
-
-NoSecretLeak ==
-  settledWithSecret \subseteq redactedOnSettle
 
 NoReopenAfterSettle ==
   \A c \in Calls :

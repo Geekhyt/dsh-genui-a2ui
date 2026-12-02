@@ -89,6 +89,7 @@ function createDshBundleSandbox(): SandboxRuntime {
     Node: win.Node,
     Element: win.Element,
     HTMLElement: win.HTMLElement,
+    HTMLIFrameElement: win.HTMLIFrameElement,
     SVGElement: win.SVGElement,
     Document: win.Document,
     DocumentFragment: win.DocumentFragment,
@@ -397,5 +398,154 @@ describe('Built-bundle cross-chunk integration & security contracts (lib/*.js)',
     expect(
       bombResult.threw || /error|limit|depth|too|size|exceeded|invalid/i.test(bombResult.text),
     ).toBe(true)
+  }, 15_000)
+
+  it('mounts at most one body/documentElement MutationObserver and one languagechange listener across client.js and client.runtime.js', async () => {
+    const { context, loadChunk, dispose } = createDshBundleSandbox()
+    try {
+      const OrigMO = context.MutationObserver as new (cb: MutationCallback) => MutationObserver
+      let activeObservers = 0
+      let maxObservers = 0
+      let activeLangListeners = 0
+      let maxLangListeners = 0
+
+      class CountingMutationObserver {
+        private readonly inner: MutationObserver
+        private observed = false
+        constructor(cb: MutationCallback) {
+          this.inner = new OrigMO(cb)
+        }
+        observe(target: Node, opts?: MutationObserverInit) {
+          if (!this.observed) {
+            this.observed = true
+            activeObservers += 1
+            if (activeObservers > maxObservers) maxObservers = activeObservers
+          }
+          this.inner.observe(target, opts)
+        }
+        disconnect() {
+          if (this.observed) {
+            this.observed = false
+            activeObservers -= 1
+          }
+          this.inner.disconnect()
+        }
+        takeRecords() {
+          return this.inner.takeRecords()
+        }
+      }
+
+      const origAdd = context.addEventListener as (type: string, fn: unknown) => void
+      const origRemove = context.removeEventListener as (type: string, fn: unknown) => void
+      context.MutationObserver = CountingMutationObserver
+      context.addEventListener = (type: string, fn: unknown) => {
+        if (type === 'languagechange') {
+          activeLangListeners += 1
+          if (activeLangListeners > maxLangListeners) maxLangListeners = activeLangListeners
+        }
+        origAdd(type, fn)
+      }
+      context.removeEventListener = (type: string, fn: unknown) => {
+        if (type === 'languagechange') activeLangListeners -= 1
+        origRemove(type, fn)
+      }
+
+      const shellExports = loadChunk('client.js')
+      const runtimeExports = loadChunk('client.runtime.js')
+
+      let tierComp: ((props: Record<string, unknown>) => unknown) | null = null
+      const fakeCtx = {
+        slots: {
+          inject: (_name: string, fn: () => unknown) => {
+            const res = fn()
+            if (res && typeof (res as Iterator<unknown>).next === 'function') {
+              let step = (res as Iterator<unknown>).next()
+              while (!step.done) step = (res as Iterator<unknown>).next()
+            }
+            return () => {}
+          },
+          register: (
+            opts: { name?: string },
+            comp: (props: Record<string, unknown>) => unknown,
+          ) => {
+            if (opts.name === 'conversation.input.left') tierComp = comp
+            return () => {}
+          },
+        },
+        sessions: {
+          binding: () => undefined,
+          scope: () => undefined,
+          list: { getSnapshot: () => ({ byId: {} }) },
+        },
+        uiConversation: {
+          events: { register: () => () => {} },
+          userText: { register: () => () => {} },
+          binding: () => ({
+            target: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }),
+          }),
+        },
+        effect: (cb: () => (() => void) | undefined) => {
+          cb()
+        },
+        on: () => () => {},
+      }
+      ;(shellExports.apply as (ctx: unknown) => void)(fakeCtx)
+      expect(tierComp).not.toBeNull()
+
+      const realReact = nodeRequire('react') as typeof import('react')
+      const realReactDomClient = nodeRequire(
+        'react-dom/client',
+      ) as typeof import('react-dom/client')
+      const doc = context.document as Document
+      const hostEl = doc.createElement('div')
+      doc.body.appendChild(hostEl)
+      const prevDoc = globalThis.document
+      const prevWin = globalThis.window
+      const prevEl = globalThis.Element
+      const prevHtmlEl = globalThis.HTMLElement
+      const prevNode = globalThis.Node
+      const prevAct = (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT
+      ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: doc })
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: context })
+      Object.defineProperty(globalThis, 'Element', { configurable: true, value: context.Element })
+      Object.defineProperty(globalThis, 'HTMLElement', {
+        configurable: true,
+        value: context.HTMLElement,
+      })
+      Object.defineProperty(globalThis, 'Node', { configurable: true, value: context.Node })
+      const root = realReactDomClient.createRoot(hostEl)
+      const SurfaceGroupView = runtimeExports.SurfaceGroupView as React.ComponentType<{
+        messages: readonly unknown[]
+      }>
+      try {
+        realReact.act(() => {
+          root.render(
+            realReact.createElement(
+              realReact.Fragment,
+              null,
+              realReact.createElement(tierComp as React.ComponentType<Record<string, unknown>>, {}),
+              realReact.createElement(SurfaceGroupView, { messages: [] }),
+            ),
+          )
+        })
+        expect(maxObservers).toBe(2)
+        expect(maxLangListeners).toBe(1)
+        realReact.act(() => {
+          root.unmount()
+        })
+        expect(activeObservers).toBe(0)
+        expect(activeLangListeners).toBe(0)
+      } finally {
+        Object.defineProperty(globalThis, 'document', { configurable: true, value: prevDoc })
+        Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWin })
+        Object.defineProperty(globalThis, 'Element', { configurable: true, value: prevEl })
+        Object.defineProperty(globalThis, 'HTMLElement', { configurable: true, value: prevHtmlEl })
+        Object.defineProperty(globalThis, 'Node', { configurable: true, value: prevNode })
+        ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = prevAct
+      }
+    } finally {
+      await dispose()
+    }
   }, 15_000)
 })

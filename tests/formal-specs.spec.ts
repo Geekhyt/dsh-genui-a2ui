@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AgentToRendererMessage } from '@a2ui/agent'
@@ -292,5 +292,34 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
     expect(getCreateSurfaceDataModel(messages[1]!)).toBeUndefined()
     expect(getUpdateDataModelPayload(messages[2]!)).toEqual({ path: '/items', value: [1, 2] })
     expect(getUpdateDataModelPayload(messages[0]!)).toBeNull()
+  })
+
+  it('keeps every src/ and specs/ path referenced by formal-verify docs existing on disk', () => {
+    const adrText = readFileSync(
+      resolve(ROOT_DIR, 'docs/adr/ADR-0008-formal-verification-and-invariants.md'),
+      'utf8',
+    )
+    const adrPaths = new Set<string>()
+    for (const match of adrText.matchAll(
+      /`((?:specs|scripts)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)`/g,
+    )) {
+      if (match[1]) adrPaths.add(match[1])
+    }
+    expect(adrPaths.size).toBeGreaterThanOrEqual(4)
+    for (const rel of adrPaths) {
+      expect(existsSync(resolve(ROOT_DIR, rel)), `stale ADR-0008 path: ${rel}`).toBe(true)
+    }
+
+    const skillPath = resolve(ROOT_DIR, '.agents/skills/formal-verify/SKILL.md')
+    if (!existsSync(skillPath)) return
+    const skillText = readFileSync(skillPath, 'utf8')
+    const skillPaths = new Set<string>()
+    for (const match of skillText.matchAll(/`((?:src|specs)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)`/g)) {
+      if (match[1]) skillPaths.add(match[1])
+    }
+    expect(skillPaths.size).toBeGreaterThanOrEqual(10)
+    for (const rel of skillPaths) {
+      expect(existsSync(resolve(ROOT_DIR, rel)), `stale formal-verify path: ${rel}`).toBe(true)
+    }
   })
 })

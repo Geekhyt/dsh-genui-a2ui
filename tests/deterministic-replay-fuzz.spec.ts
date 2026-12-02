@@ -14,6 +14,7 @@ import {
 } from '../scripts/visual-qa-bot.mjs'
 import { computeMetricRingGeometry } from '../src/client/catalog/v3-helpers.ts'
 import { buildChartOption } from '../src/client/chunks/echarts-chunk.ts'
+import { CHART_KINDS } from '../src/shared/constants.ts'
 import {
   assertSafeSvg,
   repairMermaidSource,
@@ -322,38 +323,21 @@ describe('Seeded linear-time compiler & security fuzzing', () => {
 })
 
 describe('Ultra-narrow 240px ECharts & MetricRing geometry regression', () => {
-  const chartKinds = [
-    'bar',
-    'horizontalBar',
-    'line',
-    'area',
-    'pie',
-    'scatter',
-    'radar',
-    'funnel',
-    'gauge',
-    'heatmap',
-    'treemap',
-    'sunburst',
-    'sankey',
-    'waterfall',
-    'boxplot',
-    'candlestick',
-    'calendar',
-    'graph',
-    'parallel',
-    'combo',
-  ] as const
+  const chartKinds = [...CHART_KINDS, 'horizontalBar'] as const
 
   it('builds valid compact options at containerWidth = 240 in both Dark and Light modes without throwing', () => {
     const sampleData = [
       {
         category: 'Alpha Service Node Very Long Label',
         value: 42,
+        actual: 42,
         target: 50,
+        before: 34,
+        after: 42,
         open: 30,
         close: 42,
         low: 25,
+        mid: 38,
         high: 48,
         min: 10,
         q1: 20,
@@ -367,10 +351,14 @@ describe('Ultra-narrow 240px ECharts & MetricRing geometry regression', () => {
       {
         category: 'Beta Service Node Very Long Label',
         value: 68,
+        actual: 68,
         target: 60,
+        before: 52,
+        after: 68,
         open: 42,
         close: 68,
         low: 40,
+        mid: 58,
         high: 75,
         min: 15,
         q1: 25,
@@ -384,10 +372,14 @@ describe('Ultra-narrow 240px ECharts & MetricRing geometry regression', () => {
       {
         category: 'Gamma Service Node Very Long Label',
         value: 51,
+        actual: 51,
         target: 55,
+        before: 47,
+        after: 51,
         open: 68,
         close: 51,
         low: 48,
+        mid: 59,
         high: 70,
         min: 12,
         q1: 22,
@@ -407,7 +399,7 @@ describe('Ultra-narrow 240px ECharts & MetricRing geometry regression', () => {
             kind: kind === 'horizontalBar' ? 'bar' : kind,
             horizontal: kind === 'horizontalBar',
             data:
-              kind === 'sankey'
+              kind === 'sankey' || kind === 'chord'
                 ? {
                     nodes: [{ name: 'API' }, { name: 'DB' }, { name: 'Cache' }],
                     links: [
@@ -438,9 +430,16 @@ describe('Ultra-narrow 240px ECharts & MetricRing geometry regression', () => {
                           ],
                         },
                       ]
-                    : sampleData,
+                    : kind === 'histogram'
+                      ? [12, 18, 22, 27, 31, 35, 39, 44, 52, 61, 68, 74]
+                      : sampleData,
             xField: kind === 'calendar' ? 'date' : 'category',
-            yField: 'value',
+            yField:
+              kind === 'range'
+                ? ['low', 'mid', 'high']
+                : kind === 'dumbbell'
+                  ? ['before', 'after']
+                  : 'value',
             referenceLine: 55,
             referenceLabel: 'Target 55',
           },
