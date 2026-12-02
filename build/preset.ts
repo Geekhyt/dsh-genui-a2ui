@@ -269,7 +269,11 @@ function sharedBrowserPlugins(id: string, options: BrowserPluginOptions) {
           {
             name: 'dsh-strip-schema-prose',
             transform(code: string, modId: string) {
-              if (!modId.replace(/\\/g, '/').endsWith('src/shared/catalog-schema.ts')) {
+              const normalizedModId = modId.replace(/\\/g, '/')
+              if (
+                !normalizedModId.endsWith('src/shared/catalog-schema.ts') &&
+                !normalizedModId.includes('/src/shared/catalog-schema/')
+              ) {
                 return null
               }
               return { code: stripZodDescribeProse(code, modId), map: null }

@@ -2,6 +2,26 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.15] - 2026-12-02
+
+### Security & Hardening
+- **Unified Structured Redaction & Repo-Wide KV Parity Lint (`src/shared/redaction.ts`, `src/client/persistence.ts`, `src/host/ask-tool.ts`, `scripts/check-invariants.mjs`)**:
+  - Consolidated duplicated depth-8 secret redaction walkers from `src/client/persistence.ts` (`sanitizeDataModel`) and `src/host/ask-tool.ts` (`sanitizePayloadObject`) into a single `sanitizeStructuredObject()` helper in `src/shared/redaction.ts`, eliminating short-secret, PIN, and boolean redaction drift on shorthand `{ k/label, v/val }` KV entries in client drafts and `[a2ui-action]` payloads.
+  - Expanded `redaction-kv-helper-parity` in `scripts/check-invariants.mjs` from 2 hardcoded files to all `src/` modules so client-side KV redaction regressions fail `npm run lint`.
+
+### Fixed
+- **Pure Draft Reads & Session-Switch Draft Flush Ordering (`src/client/persistence.ts`, `src/client/runtime/SurfaceView.tsx`)**:
+  - Made `loadSurfaceDraft()` a pure read with zero synchronous `localStorage.setItem` writes on non-tail cache hits, preventing hydration jank and transient `QuotaExceededError` sticky fallback on reads; shared encoded `draftKeyOf()` between `persistence.ts` and `SurfaceView.tsx`.
+  - Moved editable-session `flushPendingDraftWrites()` ahead of `cancelPendingDraftWrites()` in `SurfaceSessionStore.reconcile()` so pending debounced drafts flush cleanly even when switching to a `readOnly` or `streaming` target session.
+- **Cross-Chunk Theme & Locale Observer Deduplication (`src/client/theme.ts`, `src/client/i18n.ts`)**:
+  - Shared `MutationObserver` and `languagechange` listener state via `globalThis.__dshA2uiThemeObserver__` and `globalThis.__dshA2uiClientLocale__` across self-contained `lib/client.js` and `lib/client.runtime.js` chunks, cutting duplicate live DOM observers in half and guaranteeing symmetric cleanup on unmount.
+
+### Changed
+- **Non-Vacuous TLA+ Specs, Full 26-Chart Fuzzing & Drift Guards (`specs/{AskLifecycle,OverlayEscapeStack,SurfaceTurnLifecycle}.{tla,cfg}`, `build/preset.ts`, `docs/adr/ADR-0008-formal-verification-and-invariants.md`, `tests/*`)**:
+  - Removed 3 vacuous tautology invariants (`NoSecretLeak`, `PortalTabKeepsPopoverFocus`, `LocalActionNeverClosesModal`), parameterized `SurfaceTurnLifecycle.tla:SwitchSession(nextStream)` over `{"idle", "streaming"}` with scratch mutation verification, and locked `.agents/skills/formal-verify/SKILL.md` path existence in `tests/formal-specs.spec.ts`.
+  - Switched `tests/deterministic-replay-fuzz.spec.ts` to import all 26 `CHART_KINDS` directly (covering all 7 `v0.5.0` kinds at `240px` Dark & Light), added `DSH_FUNCTION_APIS` 28/28 prompt-compaction parity checks in `tests/stage1-stage2-governance.spec.ts`, and broadened `stripZodDescribeProse` in `build/preset.ts` to match future `src/shared/catalog-schema/` submodules.
+  - Verified full automated, formal & live release gate on Vitest 5: **50 suites / 314 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs (**49,757** distinct states), **6/6** bundle budgets (`lib/client.js = 80.19 kB / 22.34 kB gzip`), `eval:check` (`31/31`, `64/64` components), `check:host-api`, **50/50** Dark & Light `qa:visual` runs, and **26/26** live Chrome `qa:e2e` checks.
+
 ## [0.5.14] - 2026-12-02
 
 ### Security & Hardening

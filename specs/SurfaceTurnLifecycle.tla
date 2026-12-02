@@ -155,16 +155,20 @@ FlushDraft(s) ==
   /\ draftState' = [draftState EXCEPT ![s] = "saved"]
   /\ UNCHANGED <<turn, sessionEpoch, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch>>
 
-SwitchSession ==
+SwitchSession(nextStream) ==
   /\ sessionEpoch < 2
   /\ streamState \in {"idle", "closed"}
+  /\ nextStream \in {"idle", "streaming"}
+  /\ (nextStream = "streaming" => turn < MaxTurns)
   /\ sessionEpoch' = sessionEpoch + 1
+  /\ streamState' = nextStream
+  /\ errorTripped' = FALSE
   /\ draftState' = [s \in Surfaces |-> IF draftState[s] = "dirty" THEN "saved" ELSE draftState[s]]
-  /\ UNCHANGED <<turn, streamState, errorTripped, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch>>
+  /\ UNCHANGED <<turn, widgetErrorTripped, boundaryGen, surfacePlacement, turnVisible, turnSuperseded, dockVisible, draftEpoch>>
 
 StutterAtEnd ==
   /\ turn = MaxTurns
-  /\ streamState = "closed"
+  /\ streamState \in {"idle", "closed"}
   /\ UNCHANGED vars
 
 Next ==
@@ -178,7 +182,7 @@ Next ==
   \/ \E s \in Surfaces : DeleteSurface(s)
   \/ \E s \in Surfaces : EditDraft(s)
   \/ \E s \in Surfaces : FlushDraft(s)
-  \/ SwitchSession
+  \/ \E nextStream \in {"idle", "streaming"} : SwitchSession(nextStream)
   \/ StutterAtEnd
 
 Fairness ==

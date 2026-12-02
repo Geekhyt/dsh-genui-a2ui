@@ -3,6 +3,7 @@ import { assertSafeSvg, isSafeStaticSvgImage } from '../src/client/mermaid-safe.
 import {
   loadSurfaceDraft,
   removeSurfaceDraftsBySurface,
+  sanitizeDataModel,
   saveSurfaceDraft,
 } from '../src/client/persistence.ts'
 import { StreamingExpressSession } from '../src/client/runtime/streaming.ts'
@@ -136,5 +137,19 @@ describe('StreamingExpressSession', () => {
         delete (globalThis as Record<string, unknown>).localStorage
       }
     }
+  })
+
+  it('strips shorthand KV secret aliases (k/label + v/val) including short secrets, PINs, and booleans in sanitizeDataModel', () => {
+    const cleaned = sanitizeDataModel({
+      entries: [
+        { k: 'api_key', v: '123' },
+        { label: 'pin', val: 12345 },
+        { k: 'secret_flag', v: true },
+        { k: 'env', v: 'prod' },
+      ],
+    })
+    expect(cleaned).toEqual({
+      entries: [{ k: 'api_key' }, { label: 'pin' }, { k: 'secret_flag' }, { k: 'env', v: 'prod' }],
+    })
   })
 })

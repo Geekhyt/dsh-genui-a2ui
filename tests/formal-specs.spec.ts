@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { AgentToRendererMessage } from '@a2ui/agent'
@@ -292,5 +292,20 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
     expect(getCreateSurfaceDataModel(messages[1]!)).toBeUndefined()
     expect(getUpdateDataModelPayload(messages[2]!)).toEqual({ path: '/items', value: [1, 2] })
     expect(getUpdateDataModelPayload(messages[0]!)).toBeNull()
+  })
+
+  it('keeps every src/ and specs/ path referenced by formal-verify/SKILL.md existing on disk', () => {
+    const skillText = readFileSync(
+      resolve(ROOT_DIR, '.agents/skills/formal-verify/SKILL.md'),
+      'utf8',
+    )
+    const paths = new Set<string>()
+    for (const match of skillText.matchAll(/`((?:src|specs)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)`/g)) {
+      if (match[1]) paths.add(match[1])
+    }
+    expect(paths.size).toBeGreaterThanOrEqual(10)
+    for (const rel of paths) {
+      expect(existsSync(resolve(ROOT_DIR, rel)), `stale formal-verify path: ${rel}`).toBe(true)
+    }
   })
 })

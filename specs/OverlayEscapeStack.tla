@@ -8,28 +8,13 @@ VARIABLES
   hostOverlayOpen,
   focusInUnmanagedHost,
   formValid,
-  triggerVisible,
-  lastAction
+  triggerVisible
 
 vars ==
-  <<stack, globalListenerAttached, focusOwner, hostOverlayOpen, focusInUnmanagedHost, formValid, triggerVisible, lastAction>>
+  <<stack, globalListenerAttached, focusOwner, hostOverlayOpen, focusInUnmanagedHost, formValid, triggerVisible>>
 
 Layers == {"modal", "popover", "fullscreen"}
 FocusTargets == {"page", "host"} \cup Layers
-Actions == {
-  "none",
-  "open",
-  "escape",
-  "host_open",
-  "host_focus",
-  "host_close",
-  "host_escape",
-  "tab_portal",
-  "local",
-  "submit",
-  "scroll",
-  "toggle"
-}
 
 SeqContains(seq, elem) == \E i \in 1..Len(seq) : seq[i] = elem
 
@@ -48,7 +33,6 @@ TypeOK ==
   /\ focusInUnmanagedHost \in BOOLEAN
   /\ formValid \in BOOLEAN
   /\ triggerVisible \in BOOLEAN
-  /\ lastAction \in Actions
 
 Init ==
   /\ stack = <<>>
@@ -58,14 +42,12 @@ Init ==
   /\ focusInUnmanagedHost = FALSE
   /\ formValid = FALSE
   /\ triggerVisible = TRUE
-  /\ lastAction = "none"
 
 OpenHostOverlay ==
   /\ ~hostOverlayOpen
   /\ hostOverlayOpen' = TRUE
   /\ focusInUnmanagedHost' = TRUE
   /\ focusOwner' = "host"
-  /\ lastAction' = "host_open"
   /\ UNCHANGED <<stack, globalListenerAttached, formValid, triggerVisible>>
 
 FocusUnmanagedHost ==
@@ -73,7 +55,6 @@ FocusUnmanagedHost ==
   /\ ~focusInUnmanagedHost
   /\ focusInUnmanagedHost' = TRUE
   /\ focusOwner' = "host"
-  /\ lastAction' = "host_focus"
   /\ UNCHANGED <<stack, globalListenerAttached, hostOverlayOpen, formValid, triggerVisible>>
 
 CloseHostOverlay ==
@@ -81,7 +62,6 @@ CloseHostOverlay ==
   /\ hostOverlayOpen' = FALSE
   /\ focusInUnmanagedHost' = FALSE
   /\ focusOwner' = TopOrPage(stack)
-  /\ lastAction' = "host_close"
   /\ UNCHANGED <<stack, globalListenerAttached, formValid, triggerVisible>>
 
 OpenModal ==
@@ -91,7 +71,6 @@ OpenModal ==
         /\ globalListenerAttached' = TRUE
         /\ focusInUnmanagedHost' = FALSE
         /\ focusOwner' = TopOrPage(next)
-        /\ lastAction' = "open"
         /\ UNCHANGED <<hostOverlayOpen, formValid, triggerVisible>>
 
 OpenPopover ==
@@ -102,7 +81,6 @@ OpenPopover ==
         /\ globalListenerAttached' = TRUE
         /\ focusInUnmanagedHost' = FALSE
         /\ focusOwner' = TopOrPage(next)
-        /\ lastAction' = "open"
         /\ UNCHANGED <<hostOverlayOpen, formValid, triggerVisible>>
 
 OpenFullscreen ==
@@ -112,7 +90,6 @@ OpenFullscreen ==
         /\ globalListenerAttached' = TRUE
         /\ focusInUnmanagedHost' = FALSE
         /\ focusOwner' = TopOrPage(next)
-        /\ lastAction' = "open"
         /\ UNCHANGED <<hostOverlayOpen, formValid, triggerVisible>>
 
 PressEscapeInManaged ==
@@ -122,7 +99,6 @@ PressEscapeInManaged ==
      IN /\ stack' = next
         /\ globalListenerAttached' = (Len(next) > 0)
         /\ focusOwner' = TopOrPage(next)
-        /\ lastAction' = "escape"
         /\ UNCHANGED <<hostOverlayOpen, focusInUnmanagedHost, formValid, triggerVisible>>
 
 PressEscapeInUnmanagedHost ==
@@ -131,7 +107,6 @@ PressEscapeInUnmanagedHost ==
   /\ hostOverlayOpen' = FALSE
   /\ focusInUnmanagedHost' = FALSE
   /\ focusOwner' = TopOrPage(stack)
-  /\ lastAction' = "host_escape"
   /\ UNCHANGED <<stack, globalListenerAttached, formValid, triggerVisible>>
 
 TabInModalWithPortalPopover ==
@@ -141,13 +116,11 @@ TabInModalWithPortalPopover ==
   /\ stack[Len(stack)] = "popover"
   /\ focusOwner = "popover"
   /\ focusOwner' = "popover"
-  /\ lastAction' = "tab_portal"
   /\ UNCHANGED <<stack, globalListenerAttached, hostOverlayOpen, focusInUnmanagedHost, formValid, triggerVisible>>
 
 TriggerLocalFunctionAction ==
   /\ ~focusInUnmanagedHost
   /\ SeqContains(stack, "modal")
-  /\ lastAction' = "local"
   /\ UNCHANGED <<stack, globalListenerAttached, focusOwner, hostOverlayOpen, focusInUnmanagedHost, formValid, triggerVisible>>
 
 SubmitInModal ==
@@ -160,7 +133,6 @@ SubmitInModal ==
              /\ globalListenerAttached' = (Len(next) > 0)
              /\ focusOwner' = TopOrPage(next)
      ELSE UNCHANGED <<stack, globalListenerAttached, focusOwner>>
-  /\ lastAction' = "submit"
   /\ UNCHANGED <<hostOverlayOpen, focusInUnmanagedHost, formValid, triggerVisible>>
 
 ScrollTriggerOutOfView ==
@@ -170,18 +142,15 @@ ScrollTriggerOutOfView ==
      IN /\ stack' = next
         /\ globalListenerAttached' = (Len(next) > 0)
         /\ focusOwner' = IF focusInUnmanagedHost THEN "host" ELSE TopOrPage(next)
-        /\ lastAction' = "scroll"
         /\ UNCHANGED <<hostOverlayOpen, focusInUnmanagedHost, formValid>>
 
 ScrollTriggerIntoView ==
   /\ ~triggerVisible
   /\ triggerVisible' = TRUE
-  /\ lastAction' = "scroll"
   /\ UNCHANGED <<stack, globalListenerAttached, focusOwner, hostOverlayOpen, focusInUnmanagedHost, formValid>>
 
 ToggleFormValid ==
   /\ formValid' = ~formValid
-  /\ lastAction' = "toggle"
   /\ UNCHANGED <<stack, globalListenerAttached, focusOwner, hostOverlayOpen, focusInUnmanagedHost, triggerVisible>>
 
 Next ==
@@ -220,12 +189,6 @@ FocusMatchesTopLayer ==
 
 HostOverlayDoesNotBlockNestedManaged ==
   (hostOverlayOpen /\ ~focusInUnmanagedHost /\ Len(stack) > 0) => focusOwner = stack[Len(stack)]
-
-PortalTabKeepsPopoverFocus ==
-  (lastAction = "tab_portal") => focusOwner = "popover"
-
-LocalActionNeverClosesModal ==
-  (lastAction = "local") => SeqContains(stack, "modal")
 
 HiddenTriggerNeverHoldsPopover ==
   ~triggerVisible => ~SeqContains(stack, "popover")

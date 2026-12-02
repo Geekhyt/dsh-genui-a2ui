@@ -8,22 +8,19 @@ import {
   isPlainRecord,
 } from '../shared/a2ui-message.ts'
 import { A2UI_LIMITS } from '../shared/catalog-schema.ts'
-import { isDangerousObjectKey, isSecretKey } from '../shared/constants.ts'
+import { isDangerousObjectKey } from '../shared/constants.ts'
 import { HOST_MESSAGES, resolveHostLocale } from '../shared/i18n.ts'
 import {
   buildTemplatePathMap,
   collectKvSecretsForDataModelUpdate,
   collectSecretsFromNode,
   escapeJsonPointerSegment,
-  extractKvEntryKey,
   isBindingExpression,
-  isKvValueField,
-  isPointerObscured,
-  isScrubbableNumericSecret,
   normalizePointerPath,
   referencesObscuredPointer,
   resolveTemplateKvPointers,
   resolveTemplateObscuredPointers,
+  sanitizeStructuredObject,
   scrubSecretString,
 } from '../shared/redaction.ts'
 import type { AskAnswerInput, AskMeta } from '../shared/wire-types.ts'
@@ -128,71 +125,15 @@ export function sanitizePayloadObject(
   blockedExact?: ReadonlySet<string>,
   blockedSubstrings?: ReadonlySet<string>,
 ): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
-  const blocked = obscuredPointers ?? new Set<string>()
-  const exactSet = blockedExact ?? new Set<string>()
-  const subSet = blockedSubstrings ?? new Set<string>()
-  const clean = (
-    node: unknown,
-    path: string,
-    depth: number,
-    isSurfaceRootLevel: boolean,
-  ): unknown => {
-    if (depth > 8) return undefined
-    if (blocked.size > 0 && path !== '' && isPointerObscured(path, blocked)) return undefined
-    if (typeof node === 'string') {
-      const scrubbed =
-        exactSet.size === 0 && subSet.size === 0 ? node : scrubSecretString(node, exactSet, subSet)
-      if (scrubbed === undefined) return undefined
-      return scrubbed.length > MAX_ANSWER_STR_LEN ? scrubbed.slice(0, MAX_ANSWER_STR_LEN) : scrubbed
-    }
-    if (typeof node === 'number' && isScrubbableNumericSecret(node, exactSet)) {
-      return undefined
-    }
-    if (Array.isArray(node)) {
-      const out: unknown[] = []
-      const limit = Math.min(node.length, MAX_ANSWER_ARRAY_LEN)
-      for (let i = 0; i < limit; i++) {
-        const childPath = path === '' ? `/${i}` : `${path}/${i}`
-        const next = clean(node[i], childPath, depth + 1, false)
-        if (next !== undefined) out.push(next)
-      }
-      return out
-    }
-    if (isPlainRecord(node)) {
-      const kvEntryKey = !isSurfaceRootLevel ? extractKvEntryKey(node) : ''
-      const isKvSecretEntry = kvEntryKey !== '' && isSecretKey(kvEntryKey)
-      const out: Record<string, unknown> = {}
-      let count = 0
-      for (const [k, v] of Object.entries(node)) {
-        if (count >= MAX_ANSWER_KEYS) break
-        if (isDangerousObjectKey(k)) continue
-        if (isSurfaceRootLevel) {
-          if (!isPlainRecord(v)) continue
-        } else if (isSecretKey(k)) {
-          continue
-        }
-        if (isKvSecretEntry && isKvValueField(k)) continue
-        const seg = escapeJsonPointerSegment(k)
-        const childPath = isSurfaceRootLevel ? '' : path === '' ? `/${seg}` : `${path}/${seg}`
-        if (blocked.size > 0 && childPath !== '' && isPointerObscured(childPath, blocked)) continue
-        const next = clean(v, childPath, isSurfaceRootLevel ? depth : depth + 1, false)
-        if (next !== undefined) {
-          Object.defineProperty(out, k, {
-            value: next,
-            enumerable: true,
-            writable: true,
-            configurable: true,
-          })
-          count += 1
-        }
-      }
-      return out
-    }
-    return node
-  }
-  const cleaned = clean(value, '', 0, stripPerSurfaceRoot)
-  return isPlainRecord(cleaned) ? cleaned : {}
+  return sanitizeStructuredObject(value, {
+    obscuredPointers,
+    stripPerSurfaceRoot,
+    blockedExact,
+    blockedSubstrings,
+    maxStringLen: MAX_ANSWER_STR_LEN,
+    maxArrayLen: MAX_ANSWER_ARRAY_LEN,
+    maxKeys: MAX_ANSWER_KEYS,
+  })
 }
 
 export type AskSettlement =

@@ -7,11 +7,20 @@ export function isDarkTheme(): boolean {
   return typeof document !== 'undefined' && document.body?.hasAttribute(DARK_ATTR) === true
 }
 
-const themeListeners = new Set<() => void>()
-let sharedThemeObserver: MutationObserver | null = null
+interface SharedThemeObserverState {
+  readonly listeners: Set<() => void>
+  observer: MutationObserver | null
+}
 
-function notifyThemeListeners(): void {
-  notifySubscribers(themeListeners, 'Theme')
+function getSharedThemeState(): SharedThemeObserverState {
+  const key = '__dshA2uiThemeObserver__'
+  const bag = globalThis as unknown as Record<string, SharedThemeObserverState | undefined>
+  let state = bag[key]
+  if (!state) {
+    state = { listeners: new Set<() => void>(), observer: null }
+    bag[key] = state
+  }
+  return state
 }
 
 export function subscribeDarkTheme(listener: () => void): () => void {
@@ -22,19 +31,22 @@ export function subscribeDarkTheme(listener: () => void): () => void {
   ) {
     return () => {}
   }
-  themeListeners.add(listener)
-  if (sharedThemeObserver === null) {
-    sharedThemeObserver = new MutationObserver(notifyThemeListeners)
-    sharedThemeObserver.observe(document.body, {
+  const state = getSharedThemeState()
+  state.listeners.add(listener)
+  if (state.observer === null) {
+    state.observer = new MutationObserver(() => {
+      notifySubscribers(state.listeners, 'Theme')
+    })
+    state.observer.observe(document.body, {
       attributes: true,
       attributeFilter: [DARK_ATTR],
     })
   }
   return () => {
-    themeListeners.delete(listener)
-    if (themeListeners.size === 0 && sharedThemeObserver !== null) {
-      sharedThemeObserver.disconnect()
-      sharedThemeObserver = null
+    state.listeners.delete(listener)
+    if (state.listeners.size === 0 && state.observer !== null) {
+      state.observer.disconnect()
+      state.observer = null
     }
   }
 }
