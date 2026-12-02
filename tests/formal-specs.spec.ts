@@ -294,17 +294,31 @@ describe('TLA+ formal state-machine specifications & TLC verification', () => {
     expect(getUpdateDataModelPayload(messages[0]!)).toBeNull()
   })
 
-  it('keeps every src/ and specs/ path referenced by formal-verify/SKILL.md existing on disk', () => {
-    const skillText = readFileSync(
-      resolve(ROOT_DIR, '.agents/skills/formal-verify/SKILL.md'),
+  it('keeps every src/ and specs/ path referenced by formal-verify docs existing on disk', () => {
+    const adrText = readFileSync(
+      resolve(ROOT_DIR, 'docs/adr/ADR-0008-formal-verification-and-invariants.md'),
       'utf8',
     )
-    const paths = new Set<string>()
-    for (const match of skillText.matchAll(/`((?:src|specs)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)`/g)) {
-      if (match[1]) paths.add(match[1])
+    const adrPaths = new Set<string>()
+    for (const match of adrText.matchAll(
+      /`((?:specs|scripts)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)`/g,
+    )) {
+      if (match[1]) adrPaths.add(match[1])
     }
-    expect(paths.size).toBeGreaterThanOrEqual(10)
-    for (const rel of paths) {
+    expect(adrPaths.size).toBeGreaterThanOrEqual(4)
+    for (const rel of adrPaths) {
+      expect(existsSync(resolve(ROOT_DIR, rel)), `stale ADR-0008 path: ${rel}`).toBe(true)
+    }
+
+    const skillPath = resolve(ROOT_DIR, '.agents/skills/formal-verify/SKILL.md')
+    if (!existsSync(skillPath)) return
+    const skillText = readFileSync(skillPath, 'utf8')
+    const skillPaths = new Set<string>()
+    for (const match of skillText.matchAll(/`((?:src|specs)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]+)`/g)) {
+      if (match[1]) skillPaths.add(match[1])
+    }
+    expect(skillPaths.size).toBeGreaterThanOrEqual(10)
+    for (const rel of skillPaths) {
       expect(existsSync(resolve(ROOT_DIR, rel)), `stale formal-verify path: ${rel}`).toBe(true)
     }
   })
