@@ -36,7 +36,7 @@ flowchart TB
   end
 
   subgraph S3["阶段 3 · Client 五分包懒加载与原生 Light-DOM 槽位"]
-    SHELL["冷启动轻量壳 lib/client.js (77.0 kB)"]
+    SHELL["冷启动轻量壳 lib/client.js (81.3 kB)"]
     RT["按需核心包 client.runtime.js (64 组件, 不含流式编译器)"]
     ST["按需流式编译包 client.streaming.js (60fps 增量 Express)"]
     EC["按需图表包 client.echarts.js (26 类 ECharts 6)"]
@@ -80,8 +80,8 @@ flowchart TB
 | :--- | :--- | :--- |
 | **Host 服务层** | Cordis `tools`、`skills`、`commands`、`systemPrompt` | 注册 `a2ui_render`、`a2ui_ask`、4 个按域按需加载 Skill（`a2ui` / `a2ui-analytics` / `a2ui-devops` / `a2ui-forms`）、`/a2ui`、`/a2ui-answer` 与系统提示词引导。 |
 | **Client 槽位层** | `tool.call.toolview`、`conversation.chat.turnTail`、`conversation.input.dock`、`conversation.input.left`、`conversation.user.text.node` | 挂载步骤内流式卡片、回合尾部主视图、常驻底部工作台、回合内阻塞确认台、输入框左侧胶囊开关及动作回执芯片。 |
-| **会话投影服务** | `uiConversation.events.register`、`uiConversation.userText.register` | 将已完成的 `a2ui_render` 投影为支持历史回放与会话分叉的回合索引状态，并美化 `[a2ui-action]` 用户消息。 |
-| **共享 UI 原语** | `@deepseek-ai/dsh-client-ui-primitives` | 直接复用宿主原生 `27` 项导出（`Switch`、`SegmentedControl`、`HoverCard`、`StateDot`、`ImageLightbox`、`FileTypeIcon`、`PathLabel`、`LinkIconRegular`、`JsonTree` 等）与 `--dsw-*` 语义变量。 |
+| **会话投影服务** | `uiConversation.events.register`、`uiConversation.userText.register` | 统一订阅原生（`tool/call` / `tool/result`）与 PTC（`tool/ptc-dispatch-start` / `tool/ptc-dispatch`）事件，将已完成的 `a2ui_render` 投影为支持历史回放与会话分叉的回合索引状态，递归遍历嵌套 `subCalls` 识别 PTC 模式下的 `a2ui_ask`，并美化 `[a2ui-action]` 用户消息。 |
+| **共享 UI 原语** | `@deepseek-ai/dsh-client-ui-primitives` | 直接复用宿主原生 `30` 项导出（`Switch`、`SegmentedControl`、`HoverCard`、`StateDot`、`ImageLightbox`、`FileTypeIcon`、`PathLabel`、`LinkIconRegular`、`JsonTree` 等）与 `--dsw-*` 语义变量。 |
 | **右侧边栏联动** | `@deepseek-ai/dsh-client-ui-sidebar-right` | 在 `FileTree`、`DiffView`、`Code`、`LogViewer`、`SourceList` 中调用 `sidebarRight.openResource` 打开真实文件并定位行号。 |
 | **客户端按需分包** | `window.__ModuleLoader__.load({ id: "dsh-genui-a2ui", entry })` | 按需动态加载界面运行时、ECharts 图表引擎与 Mermaid 引擎。 |
 
@@ -89,12 +89,12 @@ flowchart TB
 
 | 构建产物 | 原始体积 | Gzip 体积 | 职责与加载触发时机 |
 | :--- | :--- | :--- | :--- |
-| `lib/client.js` | **`77.0 kB`** | **`21.5 kB`** | 首屏冷启动轻量壳：注册 UI Slots、双语自适应、空会话原生轻提示与胶囊开关（构建与 `.bundle-budget.json` 原始/Gzip 双重门禁强制 `< 100 kB`）。 |
-| `lib/client.runtime.js` | `1.01 MB` | `264 kB` | 仅当对话中真正挂载 A2UI 卡片时才加载（含 `@a2ui/react`、64 组件目录、TanStack Table、0ms 交叉筛选与单组件 `ErrorBoundary`，不含流式编译器与 `react-aria-components`）。 |
-| `lib/client.streaming.js` | `651 kB` | `171 kB` | 仅在实时流式生成卡片期间按需加载（`StreamingExpressSession` 前缀增量缓存与 `@a2ui/agent` 流式解析器，历史静态会话零加载成本）。 |
-| `lib/client.echarts.js` | `923 kB` | `303 kB` | 仅当卡片使用 `Chart` 组件时按需加载 ECharts 6（按需注册 26 类图表、标线与区间带模块、交叉筛选高亮、2× PNG 导出与 276px 紧凑自适应）。 |
-| `lib/client.mermaid.js` | `2.67 MB` | `702 kB` | 仅当卡片使用 `Mermaid` 组件时按需加载 Mermaid 11（编译期剔除 16 种白名单禁用图种与 `katex`，强制 `securityLevel: "strict"` + 逐条 CSS 作用域过滤 + SVG 净化 + LRU-64 缓存）。 |
-| `lib/index.js` | `768 kB` | `211 kB` | 自包含 Host ESM 产物（打包 `@a2ui/agent`、分域 Skill 压缩器、线性 Express 编译降维预处理与同构 Zod 契约），用户安装时零运行时 npm 依赖。 |
+| `lib/client.js` | **`81.3 kB`** | **`22.7 kB`** | 首屏冷启动轻量壳：注册 UI Slots、原生/PTC 双模式会话投影、双语自适应、空会话原生轻提示与胶囊开关（构建与 `.bundle-budget.json` 原始/Gzip 双重门禁强制 `< 100 kB`）。 |
+| `lib/client.runtime.js` | `1,051 kB` | `267 kB` | 仅当对话中真正挂载 A2UI 卡片时才加载（含 `@a2ui/react`、64 组件目录、TanStack Table、0ms 交叉筛选与单组件 `ErrorBoundary`，不含流式编译器与 `react-aria-components`）。 |
+| `lib/client.streaming.js` | `652 kB` | `171 kB` | 仅在实时流式生成卡片期间按需加载（`StreamingExpressSession` 前缀增量缓存与 `@a2ui/agent` 流式解析器，历史静态会话零加载成本）。 |
+| `lib/client.echarts.js` | `916 kB` | `301 kB` | 仅当卡片使用 `Chart` 组件时按需加载 ECharts 6（按需注册 26 类图表、标线与区间带模块、交叉筛选高亮、2× PNG 导出与 276px 紧凑自适应）。 |
+| `lib/client.mermaid.js` | `2,514 kB` | `652 kB` | 仅当卡片使用 `Mermaid` 组件时按需加载 Mermaid 11（编译期剔除 16 种白名单禁用图种与 `katex`，强制 `securityLevel: "strict"` + 逐条 CSS 作用域过滤 + SVG 净化 + LRU-64 缓存）。 |
+| `lib/index.js` | `770 kB` | `212 kB` | 自包含 Host ESM 产物（打包 `@a2ui/agent`、分域 Skill 压缩器、线性 Express 编译降维预处理与同构 Zod 契约），用户安装时零运行时 npm 依赖。 |
 
 ---
 
@@ -260,7 +260,7 @@ npm test
 # 运行 31 用例 LLM 生成与自修复基准测试（支持 --mode=mock 或 --mode=live --model=deepseek-chat）
 npm run eval:llm -- --mode=mock --strategy=both
 
-# 核验与本机 DeepSeek Harness.app 内部契约兼容性（12 平台模块、7 注入模块、30 原语、5 Slots、40 CSS 变量）
+# 核验与本机 DeepSeek Harness.app 内部契约兼容性（12 平台模块、7 注入模块、30 原语、5 Slots、4 条会话事件、39 CSS 变量）
 npm run check:host-api
 
 # 预览 npm 发布包文件清单与体积（精确 18 个文件）
@@ -276,7 +276,7 @@ node scripts/dev-env.mjs serve
 - `src/index.ts` —— Host 端 Cordis 插件入口（注册工具、4 域分域 Skill、命令与系统提示词切片）
 - `src/host/` —— `a2ui_render`、`a2ui_ask`、`SurfaceSessions` 编译器（事务级状态回滚）、分域 Skill 压缩器（`prompt-compact.ts`）与 31 用例评测套件（`eval-suite.ts`）
 - `src/shared/` —— 前后端同构 `dshSchemaCatalog`（64 组件 / 28 函数）、Express 降维预处理（`express-preprocess.ts`）、跨端协议类型 `wire-types.ts`、`calc` 公式解析器、安全脱敏、本地时间辅助与跨分包双语词条
-- `src/client/index.ts` —— `68.1 kB` 首屏冷启动轻量壳与输入框胶囊开关
+- `src/client/index.ts` —— `81.3 kB` 首屏冷启动轻量壳与输入框胶囊开关
 - `src/client/dom-hooks.ts` —— 全仓唯一底层 DOM / ECharts PNG 导出 / 流式高度稳定器 / Mermaid 生命周期隔离层（业务 `.tsx` 强制 `0` `useEffect`）
 - `src/client/chunks/` —— 按需加载分包入口（`runtime-chunk.ts`、`streaming-chunk.ts`、`echarts-chunk.ts`、`mermaid-chunk.ts`）
 - `src/client/catalog/` —— 64 个 Light-DOM 原生组件与 28 个客户端函数的具体实现

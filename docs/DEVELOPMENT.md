@@ -36,7 +36,7 @@ flowchart TB
   end
 
   subgraph S3["Stage 3 · Client 5-Chunk Runtime & Native Light-DOM Slots"]
-    SHELL["Cold-Boot Shell lib/client.js (77.0 kB)"]
+    SHELL["Cold-Boot Shell lib/client.js (81.3 kB)"]
     RT["Lazy Runtime client.runtime.js (64 Components, Zero Streaming Parser)"]
     ST["Lazy Stream Compiler client.streaming.js (60fps Incremental Express)"]
     EC["Lazy Chart Engine client.echarts.js (26 ECharts 6 Kinds)"]
@@ -80,8 +80,8 @@ flowchart TB
 | :--- | :--- | :--- |
 | **Host Services** | Cordis `tools`, `skills`, `commands`, `systemPrompt` | Registers `a2ui_render`, `a2ui_ask`, 4 on-demand domain skills (`a2ui`, `a2ui-analytics`, `a2ui-devops`, `a2ui-forms`), `/a2ui`, `/a2ui-answer`, and `tool:a2ui` prompt guidance. |
 | **Client UI Slots** | `tool.call.toolview`, `conversation.chat.turnTail`, `conversation.input.dock`, `conversation.input.left`, `conversation.user.text.node` | Renders inline streaming cards, turn-tail spotlight deliverables, persistent docks, blocking approval wizards, the composer toggle pill, and `[a2ui-action]` receipt chips. |
-| **Conversation Projections** | `uiConversation.events.register`, `uiConversation.userText.register` | Projects settled `a2ui_render` surfaces into replay-safe, fork-safe turn metadata and formats `[a2ui-action]` user messages. |
-| **Shared UI Primitives** | `@deepseek-ai/dsh-client-ui-primitives` | Reuses 27 native host exports (`Switch`, `SegmentedControl`, `HoverCard`, `StateDot`, `ImageLightbox`, `FileTypeIcon`, `PathLabel`, `LinkIconRegular`, `JsonTree`, etc.) and `--dsw-*` semantic design tokens. |
+| **Conversation Projections** | `uiConversation.events.register`, `uiConversation.userText.register` | Subscribes to both native (`tool/call`, `tool/result`) and PTC (`tool/ptc-dispatch-start`, `tool/ptc-dispatch`) events to project settled `a2ui_render` surfaces into replay-safe, fork-safe turn metadata, walks nested `subCalls` to resolve PTC `a2ui_ask` prompts, and formats `[a2ui-action]` user messages. |
+| **Shared UI Primitives** | `@deepseek-ai/dsh-client-ui-primitives` | Reuses 30 native host exports (`Switch`, `SegmentedControl`, `HoverCard`, `StateDot`, `ImageLightbox`, `FileTypeIcon`, `PathLabel`, `LinkIconRegular`, `JsonTree`, etc.) and `--dsw-*` semantic design tokens. |
 | **Workspace Sidebar** | `@deepseek-ai/dsh-client-ui-sidebar-right` | Calls `sidebarRight.openResource` from `FileTree`, `DiffView`, `Code`, `LogViewer`, and `SourceList` to jump directly to workspace files and 1-based line numbers. |
 | **Client Code Splitting** | `window.__ModuleLoader__.load({ id: "dsh-genui-a2ui", entry })` | Loads heavy runtime, ECharts, and Mermaid chunks strictly on demand. |
 
@@ -89,12 +89,12 @@ flowchart TB
 
 | Bundle Target | Raw Size | Gzip Size | Role & Load Trigger |
 | :--- | :--- | :--- | :--- |
-| `lib/client.js` | **`77.0 kB`** | **`21.5 kB`** | Cold-boot shell: registers UI Slots, bilingual chrome, empty-session toast feedback, and composer pill (enforced by `< 100 kB` raw / `.bundle-budget.json` raw+gzip ratchet). |
-| `lib/client.runtime.js` | `1.01 MB` | `264 kB` | Loaded on first A2UI surface mount (`@a2ui/react`, 64-component catalog, TanStack Table, 0ms cross-filtering & per-widget `ErrorBoundary`; excludes streaming parser and `react-aria-components`). |
-| `lib/client.streaming.js` | `651 kB` | `171 kB` | Loaded strictly during live tool-call streaming (`StreamingExpressSession` incremental prefix cache & `@a2ui/agent` stream parser; never loaded for settled history). |
-| `lib/client.echarts.js` | `923 kB` | `303 kB` | Loaded only when a surface renders `Chart` (ECharts 6 modular registration for 26 chart kinds, markLines/markAreas, cross-filter highlight, 2× PNG export & 276px compact adaptation). |
-| `lib/client.mermaid.js` | `2.67 MB` | `702 kB` | Loaded only when a surface renders `Mermaid` (Mermaid 11 under `securityLevel: "strict"` with 16 disallowed diagram types & `katex` stripped at build time + per-rule CSS scoping + SVG sanitizer + LRU-64 cache). |
-| `lib/index.js` | `768 kB` | `211 kB` | Self-contained Host ESM bundle (`@a2ui/agent`, domain skill compactor, linear Express lowering passes & Zod catalog) — ships with zero runtime `dependencies`. |
+| `lib/client.js` | **`81.3 kB`** | **`22.7 kB`** | Cold-boot shell: registers UI Slots, Native/PTC conversation projections, bilingual chrome, empty-session toast feedback, and composer pill (enforced by `< 100 kB` raw / `.bundle-budget.json` raw+gzip ratchet). |
+| `lib/client.runtime.js` | `1,051 kB` | `267 kB` | Loaded on first A2UI surface mount (`@a2ui/react`, 64-component catalog, TanStack Table, 0ms cross-filtering & per-widget `ErrorBoundary`; excludes streaming parser and `react-aria-components`). |
+| `lib/client.streaming.js` | `652 kB` | `171 kB` | Loaded strictly during live tool-call streaming (`StreamingExpressSession` incremental prefix cache & `@a2ui/agent` stream parser; never loaded for settled history). |
+| `lib/client.echarts.js` | `916 kB` | `301 kB` | Loaded only when a surface renders `Chart` (ECharts 6 modular registration for 26 chart kinds, markLines/markAreas, cross-filter highlight, 2× PNG export & 276px compact adaptation). |
+| `lib/client.mermaid.js` | `2,514 kB` | `652 kB` | Loaded only when a surface renders `Mermaid` (Mermaid 11 under `securityLevel: "strict"` with 16 disallowed diagram types & `katex` stripped at build time + per-rule CSS scoping + SVG sanitizer + LRU-64 cache). |
+| `lib/index.js` | `770 kB` | `212 kB` | Self-contained Host ESM bundle (`@a2ui/agent`, domain skill compactor, linear Express lowering passes & Zod catalog) — ships with zero runtime `dependencies`. |
 
 ---
 
@@ -260,7 +260,7 @@ npm test
 # Run 31-case LLM generation & self-repair eval benchmark (--mode=mock or --mode=live --model=deepseek-chat)
 npm run eval:llm -- --mode=mock --strategy=both
 
-# Verify compatibility against installed DeepSeek Harness.app (12 platform modules, 7 injected modules, 30 primitives, 5 slots, 40 CSS tokens)
+# Verify compatibility against installed DeepSeek Harness.app (12 platform modules, 7 injected modules, 30 primitives, 5 slots, 4 session events, 39 CSS tokens)
 npm run check:host-api
 
 # Inspect npm publish tarball contents (exact 18 files)
@@ -276,7 +276,7 @@ node scripts/dev-env.mjs serve
 - `src/index.ts` — Host Cordis plugin entry (`tools`, 4-domain `skills`, `commands`, `systemPrompt`)
 - `src/host/` — `a2ui_render`, `a2ui_ask`, `SurfaceSessions` compiler (with transactional rollback), domain skill compactor (`prompt-compact.ts`), and 31-case eval suite (`eval-suite.ts`)
 - `src/shared/` — Isomorphic `dshSchemaCatalog` (64 components / 28 functions), Express lowering passes (`express-preprocess.ts`), Host/Client `wire-types.ts`, `calc` parser/evaluator, secret/prototype sanitizers, temporal helpers, and shared cross-chunk i18n
-- `src/client/index.ts` — `68.1 kB` cold-boot UI slot shell & composer toggle pill
+- `src/client/index.ts` — `81.3 kB` cold-boot UI slot shell & composer toggle pill
 - `src/client/dom-hooks.ts` — Sole low-level DOM / ECharts PNG export / streaming height stabilizer / Mermaid lifecycle boundary (`0` `useEffect` in `.tsx` files)
 - `src/client/chunks/` — On-demand entrypoints (`runtime-chunk.ts`, `streaming-chunk.ts`, `echarts-chunk.ts`, `mermaid-chunk.ts`)
 - `src/client/catalog/` — Light-DOM React implementations of all 64 components & 28 functions

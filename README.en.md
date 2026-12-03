@@ -181,7 +181,7 @@ Keep multi-stage pipelines anchored at the bottom of the window. Stages and comp
 - **Safe by design**: Built on Google's A2UI 1.0 specification, models output declarative JSON only and never execute untrusted HTML or scripts, with anti-jank streaming skeletons.
 - **Scoped domain skills, fewer tokens, higher accuracy**: Partitions all 64 components across 4 lightweight on-demand skills (`a2ui`, `a2ui-analytics`, `a2ui-devops`, `a2ui-forms`) with compile-time depth lowering — cutting prompt tokens by **66%+** with **100%** compile pass across 31 benchmark cases.
 - **Native look and feel**: Every surface renders with DeepSeek Harness UI primitives, adapting automatically to light mode, dark mode, and community themes.
-- **Zero host patches, fast startup**: Built on official plugin APIs with a 19.2 KB gzipped cold-boot core; chart and diagram engines load only on demand.
+- **Zero host patches, Native & PTC ready, fast startup**: Built on official plugin APIs with full support for both standard tool calls and DeepSeek Harness PTC (`run_code`) mode; ~22.7 KB gzipped cold-boot core with chart and diagram engines loaded only on demand.
 
 ## Component catalog
 

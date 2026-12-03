@@ -29,7 +29,7 @@ These rules apply to all changes in this repository (components, ECharts kinds, 
 | 6-chunk raw + gzip bundle budgets | `scripts/check-bundle-budget.mjs` + `.bundle-budget.json` + `tests/bundle.spec.ts` | CI + Local |
 | 4 concurrent state machines (TLA+ / TLC) | `npm run verify:tla:strict` (`scripts/verify-tla.mjs`) + `tests/formal-specs.spec.ts` | CI + Local |
 | LLM prompt routing & 64-component compile KPI | `npm run eval:check` (`scripts/eval-llm.mjs` + `.eval-baseline.json`) | CI + Local |
-| Official DSH host slots, primitives & tokens | `npm run check:host-api` (`scripts/check-host-api.mjs`) | Local (requires DSH app) |
+| Official DSH host slots, primitives, session events & tokens | `npm run check:host-api` (`scripts/check-host-api.mjs`) | Local (requires DSH app) |
 | Live 306px/276px Dark+Light DOM geometry & pixels | `npm run qa:visual` (`scripts/visual-qa-bot.mjs`) + `npm run qa:e2e` + screenshot inspection | Local |
 | ECharts visual label collisions / SLA precision / dual-theme | `tests/tier1-echarts.spec.ts` + `tests/v3-components.spec.ts` + live screenshot review | CI (unit) + Local (visual) |
 
