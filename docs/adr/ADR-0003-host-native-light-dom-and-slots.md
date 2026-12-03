@@ -10,7 +10,7 @@ DSH 插件直接运行在宿主对话时间线、主题引擎与插件生命周�
 ## 决策
 
 1. **100% 接入 DSH 官方扩展缝（由 `scripts/check-host-api.mjs` 校验）**：
-   - `ctx.uiConversation.events.register`：将已结算的 `a2ui_render` 结果投影为隐藏 Chat Node（`kind: 'a2ui-surface'`），与 `@deepseek-ai/dsh-client-ui-plan` 架构一致，天然支持刷新重放、对话分叉与跨轮次 `update=true` 延续。
+   - `ctx.uiConversation.events.register`：统一订阅原生（`tool/call` / `tool/result`）与 PTC（`tool/ptc-dispatch-start` / `tool/ptc-dispatch`）事件，将已结算的 `a2ui_render` 结果投影为隐藏 Chat Node（`kind: 'a2ui-surface'`），并通过有界递归遍历（`MAX_SUBCALL_DEPTH = 12`）解析嵌套 `subCalls` 中的 PTC `a2ui_ask` 与 `effectiveSeq`，与 `@deepseek-ai/dsh-client-ui-plan` 架构一致，天然支持刷新重放、对话分叉与跨轮次 / 同次 `run_code` 增量 `update=true` 延续。
    - `ctx.uiConversation.userText.register` + `conversation.user.text.node`：将 `[a2ui-action]` 协议消息美化为可展开回执胶囊。由于 `@deepseek-ai/dsh-client-ui-conversation` 的 `UserText` 会把子节点包裹在 `<HoverCardGroup as="span">` 内，`ActionUserChip` 严格只使用短语/行内合法标签（`<span>`、`<button>`），杜绝 React `<div>`/`<pre>` 嵌套在 `<span>` 内的警告。
    - `tool.call.toolview`、`conversation.chat.turnTail`、`conversation.input.dock`、`conversation.input.left`：按 `placement` 精准交接渲染权——`answer` 流式期在 `toolview` 预览、结算后无缝交接给 `turnTail`（零双重挂载）；`dock` 结算后固定于输入框上方工作台；`inline` 留在工具折叠行内；`a2ui_ask` 在流式与等待态自动弹驻 `conversation.input.dock`，即使 `stepGrouping: "collapsed"` 折叠了过程组，用户依然可以直接交互。
 2. **$O(T)$ 轮次隔离重放与结构化引用记忆**：
@@ -28,5 +28,5 @@ DSH 插件直接运行在宿主对话时间线、主题引擎与插件生命周�
 
 ## 影响与约束
 
-- 每次改动涉及宿主原语或插槽后必须通过 `npm run check:host-api` 漂移校验。
+- 每次改动涉及宿主原语、插槽或会话事件后必须通过 `npm run check:host-api` 漂移校验。
 - 插件禁用/重启用往返行为受 `tests/oss-readiness.spec.ts` 回归测试保护。

@@ -2,6 +2,20 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.16] - 2026-12-03
+
+### Fixed
+- **DeepSeek Harness PTC (`run_code`) Mode Support & Nested `subCalls` Resolution (`src/client/shell/turn-surfaces.ts`, `src/client/index.ts`, `#19`)**:
+  - Unified direct (`tool/call`, `tool/result`) and PTC (`tool/ptc-dispatch-start`, `tool/ptc-dispatch`) session-event decoding in `readStartEvent()` / `readResultEvent()` and registered all 4 non-exclusive routes via `a2uiSurfaceEventMatchers`, restoring `answer` and `dock` surface rendering in DSH `0.2.2+` PTC mode while preserving full compatibility with DSH `< 0.2.2` and native tool calls.
+  - Filtered `isError: true`, non-`'append'` `surfaceOp`, missing `meta`, and malformed `meta.messages` arrays at the projection boundary (`parseMetaMessages`), preventing failed or pruned tool results from spawning broken projection contexts.
+  - Replaced separate `tool-call` tree scans with a single depth-bounded `walkToolCallBlocks()` (`MAX_SUBCALL_DEPTH = 12`) sharing one canonical `effectiveSeq` across `isTurnClosedForCall()`, `findCallSeq()`, and `resolveActiveAskCall()`, enabling PTC blocking `a2ui_ask` HITL settlement and same-`run_code` `a2ui_render` -> `a2ui_ask(update=true)` incremental replay.
+
+### Changed
+- **Host Session-Event Drift Guard, Regression Tests & Documentation Sync (`scripts/check-host-api.mjs`, `tests/turn-surfaces.spec.ts`, `tests/client-event-routes.spec.ts`, `README*.md`, `docs/DEVELOPMENT*.md`, `docs/adr/ADR-0003-host-native-light-dom-and-slots.md`, `AGENTS.md`)**:
+  - Added `REQUIRED_SESSION_EVENTS` (`tool/call`, `tool/result`, `tool/ptc-dispatch-start`, `tool/ptc-dispatch`) verification to `scripts/check-host-api.mjs` against installed `DeepSeek Harness.app`.
+  - Added PTC dispatch, nested `subCalls`, `effectiveSeq` replay, and client event-route registration tests, and synced bilingual README/architecture docs with current bundle sizes and `check:host-api` counts.
+  - Verified full automated, formal & live release gate: **51 suites / 318 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs (**49,757** distinct states), **6/6** bundle budgets (`lib/client.js = 81.27 kB / 22.69 kB gzip`), `eval:check` (`31/31`, `64/64` components), `check:host-api`, live DSH `0.2.2-rc.5` PTC mode (**5/5** scenarios across Dark & Light), Native live regression (**6/6**), `qa:visual` (**18/18**), and `qa:e2e` (**26/26**).
+
 ## [0.5.15] - 2026-12-02
 
 ### Security & Hardening

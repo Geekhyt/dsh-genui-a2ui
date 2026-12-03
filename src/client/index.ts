@@ -35,6 +35,7 @@ import { A2uiTierControl } from './shell/TierControl.tsx'
 import { A2uiToolView, type ChatExternalStore } from './shell/ToolView.tsx'
 import { A2uiTurnTailView } from './shell/TurnTailView.tsx'
 import {
+  a2uiSurfaceEventMatchers,
   a2uiSurfaceNodeDefinition,
   isChatTimelineActive,
   parseA2uiEnabledFromStatusText,
@@ -240,15 +241,11 @@ export function apply(ctx: Context, config: ClientConfig = {}): void {
     }
   }, 'dsh-genui-a2ui: styles')
 
-  const match = a2uiSurfaceNodeDefinition.match.bind(a2uiSurfaceNodeDefinition)
   ctx.effect(
     () =>
       uiConversation.events.register({
         ...a2uiSurfaceNodeDefinition,
-        match: {
-          'tool/call': match,
-          'tool/result': match,
-        },
+        match: a2uiSurfaceEventMatchers,
       }),
     'dsh-genui-a2ui: conversation projection',
   )
