@@ -1,24 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
-
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
-  Button: undefined,
-  Checkbox: undefined,
-  Input: undefined,
-  Pill: undefined,
-  SegmentedTabs: undefined,
-  Tag: undefined,
-  Modal: undefined,
-  Menu: undefined,
-  Tooltip: undefined,
-  CodeBlock: undefined,
-  JsonTree: undefined,
-  DisclosureRow: undefined,
-  MarkdownText: undefined,
-  IconAppsAddOutlineRegular: undefined,
-  IconSearchOutlineRegular: undefined,
-}))
-
-import { apply as applyClient } from '../src/client/index.ts'
+import { describe, expect, it } from 'vitest'
 import {
   A2UI_SURFACE_NODE_KIND,
   a2uiSurfaceNodeDefinition,
@@ -411,16 +391,6 @@ describe('turn-surfaces projection', () => {
     })
     expect(failedNode).toBeNull()
 
-    expect(parseRenderMeta({ kind: 'dsh-a2ui', version: 1, messages: [null, 42] })).toBeNull()
-    expect(
-      parseAskMeta({
-        kind: 'dsh-a2ui-ask',
-        version: 1,
-        status: 'answered',
-        messages: [null],
-      }),
-    ).toBeNull()
-
     expect(
       a2uiSurfaceNodeDefinition.match({
         type: 'tool/ptc-dispatch',
@@ -451,66 +421,74 @@ describe('turn-surfaces projection', () => {
     expect([...(dock?.visibleSurfaceIds ?? [])]).toEqual(['ptc_dock'])
   })
 
-  it('registers PTC dispatch event routes during client apply()', () => {
-    const cleanups: (() => void)[] = []
-    let registeredDef: { readonly match?: Record<string, (evt: unknown) => unknown> } | undefined
-    const ctx = {
-      slots: {
-        inject: () => () => {},
-        register: () => () => {},
-      },
-      sessions: {},
-      uiConversation: {
-        events: {
-          register: (def: { readonly match?: Record<string, (evt: unknown) => unknown> }) => {
-            registeredDef = def
-            return () => {}
-          },
+  it('rejects malformed meta arrays and errored or non-append tool/result events consistently', () => {
+    expect(
+      parseRenderMeta({
+        kind: 'dsh-a2ui',
+        version: 1,
+        messages: [null],
+      }),
+    ).toBeNull()
+    expect(
+      parseAskMeta({
+        kind: 'dsh-a2ui-ask',
+        version: 1,
+        status: 'answered',
+        messages: [null],
+      }),
+    ).toBeNull()
+    expect(
+      a2uiSurfaceNodeDefinition.match({
+        type: 'tool/result',
+        seq: 46,
+        surfaceOp: 'append',
+        data: {
+          message: { source: { callId: 'c_err' }, isError: true },
+          meta: { kind: 'dsh-a2ui', version: 1, messages: [{}] },
         },
-        userText: { register: () => () => {} },
-        binding: () => ({
-          target: () => ({ subscribe: () => () => {}, getSnapshot: () => undefined }),
-        }),
-      },
-      inject: () => {},
-      effect(setup: () => () => void) {
-        const teardown = setup()
-        cleanups.push(teardown)
-        return teardown
-      },
-    }
-
-    try {
-      applyClient(ctx as never)
-      const routes = registeredDef?.match
-      expect(routes).toBeDefined()
-      expect(Object.keys(routes ?? {}).sort()).toEqual([
-        'tool/call',
-        'tool/ptc-dispatch',
-        'tool/ptc-dispatch-start',
-        'tool/result',
-      ])
-      expect(
-        routes?.['tool/ptc-dispatch']?.({
-          type: 'tool/ptc-dispatch',
-          seq: 5,
-          data: {
-            subCallId: 'rc:ptc:1',
-            name: 'a2ui_render',
-            isError: false,
-            meta: { kind: 'dsh-a2ui', version: 1, messages: [{}] },
-          },
-        }),
-      ).toEqual({ id: 'rc:ptc:1', role: 'start' })
-    } finally {
-      while (cleanups.length > 0) cleanups.pop()!()
-    }
+      }),
+    ).toBeNull()
+    expect(
+      a2uiSurfaceNodeDefinition.match({
+        type: 'tool/result',
+        seq: 47,
+        surfaceOp: 'remove',
+        data: {
+          message: { source: { callId: 'c_rem' }, isError: false },
+          meta: { kind: 'dsh-a2ui', version: 1, messages: [{}] },
+        },
+      }),
+    ).toBeNull()
+    expect(
+      a2uiSurfaceNodeDefinition.match({
+        type: 'tool/result',
+        seq: 48,
+        data: {
+          message: { source: { callId: 'c_plain' }, isError: false },
+        },
+      }),
+    ).toBeNull()
   })
 
-  it('resolves nested PTC subCalls in resolveActiveAskCall, findCallSeq, and isTurnClosedForCall', () => {
+  it('aligns canonical effectiveSeq between findCallSeq and resolveActiveAskCall without leaking maxSeq', () => {
     const runningPtcAskSnap: ChatTargetSnapshot = {
       nodes: {
         values: () => [
+          {
+            kind: 'tool-call',
+            id: 'call_other_open',
+            anchorSeq: 51,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: {
+              root: {
+                kind: undefined,
+                phase: 'start',
+                callId: 'call_other_open',
+                name: 'a2ui_ask',
+                args: { text: (k: string) => (k === 'title' ? 12345 : null) },
+              },
+            },
+          },
           {
             kind: 'tool-call',
             id: 'call_rc_ask',
@@ -529,6 +507,7 @@ describe('turn-surfaces projection', () => {
                     name: 'a2ui_ask',
                   },
                   {
+                    kind: undefined,
                     phase: 'start',
                     callId: 'call_rc_ask:ptc:2',
                     name: 'a2ui_ask',
@@ -541,6 +520,27 @@ describe('turn-surfaces projection', () => {
                             : undefined,
                     },
                     subCalls: [],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            kind: 'tool-call',
+            id: 'call_outer_id_only',
+            anchorSeq: 40,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: {
+              root: {
+                phase: 'start',
+                callId: 'different_root_id',
+                name: 'run_code',
+                subCalls: [
+                  {
+                    kind: 'tool-result',
+                    seq: 49,
+                    callId: 'different_root_id:ptc:1',
+                    name: 'read_file',
                   },
                 ],
               },
@@ -576,6 +576,7 @@ describe('turn-surfaces projection', () => {
       title: 'PTC 确认发布',
       ui: 'surface("ask_ptc")\nroot = Button(Text("确认"), action=Event("ok"))',
     })
+    expect(findCallSeq(runningPtcAskSnap, 'call_outer_id_only')).toBe(40)
     expect(findCallSeq(runningPtcAskSnap, 'call_rc_ask:ptc:1')).toBe(51)
     const ptc2Seq = findCallSeq(runningPtcAskSnap, 'call_rc_ask:ptc:2')
     expect(ptc2Seq).toBe(52)
@@ -592,6 +593,34 @@ describe('turn-surfaces projection', () => {
     )
     expect(replayed).toHaveLength(2)
     expect(isTurnClosedForCall(runningPtcAskSnap, 'call_rc_ask:ptc:2')).toBe(false)
+
+    const nonStringArgsSnap: ChatTargetSnapshot = {
+      nodes: {
+        values: () => [
+          {
+            kind: 'tool-call',
+            id: 'call_bad_args',
+            anchorSeq: 80,
+            location: { turn: { turn: 6, status: 'open' } },
+            data: {
+              root: {
+                kind: undefined,
+                phase: 'start',
+                callId: 'call_bad_args',
+                name: 'a2ui_ask',
+                args: { text: () => 42 },
+              },
+            },
+          },
+        ],
+      },
+    }
+    expect(resolveActiveAskCall(nonStringArgsSnap)).toEqual({
+      callId: 'call_bad_args',
+      phase: 'start',
+      title: undefined,
+      ui: '',
+    })
 
     const closedAndInterruptedSnap: ChatTargetSnapshot = {
       nodes: {

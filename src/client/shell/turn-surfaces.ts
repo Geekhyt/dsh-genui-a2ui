@@ -36,12 +36,18 @@ function extractSurfaceIds(messages: readonly AgentToRendererMessage[]): string[
   return [...ids]
 }
 
+function parseMetaMessages(raw: unknown): AgentToRendererMessage[] | null {
+  if (!Array.isArray(raw)) return null
+  const messages = raw.filter((m): m is AgentToRendererMessage => isRecord(m))
+  return messages.length > 0 ? messages : null
+}
+
 export function parseRenderMeta(meta: unknown): RenderMeta | null {
   if (!isRecord(meta)) return null
   if (meta.kind !== undefined && meta.kind !== 'dsh-a2ui') return null
-  if (meta.version !== 1 || !Array.isArray(meta.messages)) return null
-  const messages = meta.messages.filter((m): m is AgentToRendererMessage => isRecord(m))
-  if (messages.length === 0) return null
+  if (meta.version !== 1) return null
+  const messages = parseMetaMessages(meta.messages)
+  if (messages === null) return null
   const title =
     typeof meta.title === 'string' && meta.title.trim() !== '' ? meta.title.trim() : null
   const placement = normalizePlacement(meta.placement)
@@ -60,9 +66,8 @@ export function parseRenderMeta(meta: unknown): RenderMeta | null {
 
 export function parseAskMeta(meta: unknown): AskMeta | null {
   if (!isRecord(meta) || meta.kind !== 'dsh-a2ui-ask' || meta.version !== 1) return null
-  if (!Array.isArray(meta.messages)) return null
-  const messages = meta.messages.filter((m): m is AgentToRendererMessage => isRecord(m))
-  if (messages.length === 0) return null
+  const messages = parseMetaMessages(meta.messages)
+  if (messages === null) return null
   const status = meta.status
   if (status !== 'answered' && status !== 'skipped' && status !== 'timed_out') return null
   return {
@@ -114,35 +119,70 @@ function turnNumberOf(match: EventMatch | undefined): number {
   return typeof fromData === 'number' ? fromData : 0
 }
 
+interface NormalizedResultEvent {
+  readonly callId: string
+  readonly meta: Record<string, unknown>
+  readonly isRenderNamed: boolean
+}
+
+function readStartEvent(event: ConversationEvent): string | null {
+  const data = event.data
+  if (!isRecord(data) || data.name !== RENDER_TOOL) return null
+  const rawId =
+    event.type === 'tool/call'
+      ? data.callId
+      : event.type === 'tool/ptc-dispatch-start'
+        ? data.subCallId
+        : undefined
+  return typeof rawId === 'string' && rawId !== '' ? rawId : null
+}
+
+function readResultEvent(event: ConversationEvent): NormalizedResultEvent | null {
+  const data = event.data
+  if (!isRecord(data) || !isRecord(data.meta)) return null
+  if (event.surfaceOp !== undefined && event.surfaceOp !== 'append') return null
+  if (event.type === 'tool/result') {
+    const message = data.message
+    if (!isRecord(message) || message.isError === true) return null
+    const source = message.source
+    const callId = isRecord(source) && typeof source.callId === 'string' ? source.callId : ''
+    if (callId === '') return null
+    const sourceName = isRecord(source) && typeof source.name === 'string' ? source.name : undefined
+    return {
+      callId,
+      meta: data.meta,
+      isRenderNamed: sourceName === undefined || sourceName === RENDER_TOOL,
+    }
+  }
+  if (event.type === 'tool/ptc-dispatch') {
+    if (data.isError === true) return null
+    const callId = typeof data.subCallId === 'string' ? data.subCallId : ''
+    if (callId === '') return null
+    return {
+      callId,
+      meta: data.meta,
+      isRenderNamed: data.name === RENDER_TOOL,
+    }
+  }
+  return null
+}
+
 function extractSettledFromResult(
   match: EventMatch,
   requireExplicitKind: boolean,
 ): SettledA2uiCall | undefined {
-  const event = match.event
-  const data = event.data
-  if (!isRecord(data)) return undefined
-  let callId = ''
-  if (event.type === 'tool/result') {
-    if (event.surfaceOp !== undefined && event.surfaceOp !== 'append') return undefined
-    const message = data.message
-    if (!isRecord(message) || message.isError === true) return undefined
-    const source = message.source
-    callId = isRecord(source) && typeof source.callId === 'string' ? source.callId : ''
-  } else if (event.type === 'tool/ptc-dispatch') {
-    if (data.isError === true) return undefined
-    callId = typeof data.subCallId === 'string' ? data.subCallId : ''
-  } else {
+  const result = readResultEvent(match.event)
+  if (result === null) return undefined
+  if (requireExplicitKind && result.meta.kind !== 'dsh-a2ui') return undefined
+  if (!requireExplicitKind && result.meta.kind !== 'dsh-a2ui' && !result.isRenderNamed) {
     return undefined
   }
-  if (callId === '') return undefined
-  if (requireExplicitKind && (!isRecord(data.meta) || data.meta.kind !== 'dsh-a2ui'))
-    return undefined
-  const meta = parseRenderMeta(data.meta)
+  const meta = parseRenderMeta(result.meta)
   if (meta === null) return undefined
   return {
-    callId,
+    callId: result.callId,
     turn: turnNumberOf(match),
-    seq: event.seq,
+    seq: match.event.seq,
     title: meta.title,
     placement: meta.placement,
     surfaceIds: meta.surfaceIds,
@@ -150,51 +190,26 @@ function extractSettledFromResult(
   }
 }
 
+export const A2UI_SURFACE_EVENT_TYPES = [
+  'tool/call',
+  'tool/result',
+  'tool/ptc-dispatch-start',
+  'tool/ptc-dispatch',
+] as const
+
 export const a2uiSurfaceNodeDefinition = {
   kind: A2UI_SURFACE_NODE_KIND,
   target: 'chat',
   match: (event: ConversationEvent) => {
-    const data = event.data
-    if (!isRecord(data)) return null
-    if (
-      event.type === 'tool/call' &&
-      data.name === RENDER_TOOL &&
-      typeof data.callId === 'string' &&
-      data.callId !== ''
-    ) {
-      return { id: data.callId, role: 'start' as const }
-    }
-    if (event.type === 'tool/result') {
-      const msg = data.message
-      const source = isRecord(msg) ? msg.source : undefined
-      const callId = isRecord(source) && typeof source.callId === 'string' ? source.callId : ''
-      if (callId === '') return null
-      if (isRecord(data.meta) && data.meta.kind === 'dsh-a2ui') {
-        return { id: callId, role: 'start' as const }
-      }
-      return { id: callId, role: 'update' as const }
-    }
-    if (
-      event.type === 'tool/ptc-dispatch-start' &&
-      data.name === RENDER_TOOL &&
-      typeof data.subCallId === 'string' &&
-      data.subCallId !== ''
-    ) {
-      return { id: data.subCallId, role: 'start' as const }
-    }
-    if (event.type === 'tool/ptc-dispatch') {
-      if (data.isError === true || !isRecord(data.meta)) return null
-      const subCallId = typeof data.subCallId === 'string' ? data.subCallId : ''
-      if (subCallId === '') return null
-      if (data.meta.kind === 'dsh-a2ui') {
-        return { id: subCallId, role: 'start' as const }
-      }
-      return data.name === RENDER_TOOL ? { id: subCallId, role: 'update' as const } : null
-    }
-    return null
+    const startCallId = readStartEvent(event)
+    if (startCallId !== null) return { id: startCallId, role: 'start' as const }
+    const result = readResultEvent(event)
+    if (result === null) return null
+    if (result.meta.kind === 'dsh-a2ui') return { id: result.callId, role: 'start' as const }
+    return result.isRenderNamed ? { id: result.callId, role: 'update' as const } : null
   },
   start: (_ctx: unknown, match: EventMatch) => {
-    if (match.event.type === 'tool/call' || match.event.type === 'tool/ptc-dispatch-start') {
+    if (readStartEvent(match.event) !== null) {
       return { isRenderTool: true }
     }
     const settled = extractSettledFromResult(match, true)
@@ -226,6 +241,16 @@ export const a2uiSurfaceNodeDefinition = {
   },
 }
 
+export const a2uiSurfaceEventMatchers: Record<
+  (typeof A2UI_SURFACE_EVENT_TYPES)[number],
+  typeof a2uiSurfaceNodeDefinition.match
+> = {
+  'tool/call': a2uiSurfaceNodeDefinition.match,
+  'tool/result': a2uiSurfaceNodeDefinition.match,
+  'tool/ptc-dispatch-start': a2uiSurfaceNodeDefinition.match,
+  'tool/ptc-dispatch': a2uiSurfaceNodeDefinition.match,
+}
+
 export interface ChatTargetSnapshot {
   readonly order?: readonly string[]
   readonly nodes: {
@@ -253,42 +278,36 @@ export function isChatTimelineActive(snapshot: ChatTargetSnapshot | undefined): 
 
 const MAX_SUBCALL_DEPTH = 12
 
-interface RawToolCallBlock {
-  readonly kind?: string
-  readonly phase?: string
-  readonly seq?: unknown
-  readonly callId?: unknown
-  readonly name?: unknown
-  readonly interrupted?: boolean
-  readonly args?: {
-    text?(field: string): string | undefined
-  }
-  readonly subCalls?: readonly RawToolCallBlock[]
-}
+type ToolCallWalkAction = 'continue' | 'skip' | 'stop'
 
-function isToolCallBlock(value: unknown): value is RawToolCallBlock {
-  return isRecord(value)
-}
-
-function findToolCallBlock(
-  block: unknown,
-  callId: string,
-  preceding?: { maxSeq: number | undefined },
-  depth = 0,
-): RawToolCallBlock | undefined {
-  if (!isToolCallBlock(block) || depth > MAX_SUBCALL_DEPTH) return undefined
-  if (block.callId === callId) return block
-  if (preceding !== undefined && typeof block.seq === 'number') {
-    preceding.maxSeq =
-      preceding.maxSeq === undefined ? block.seq : Math.max(preceding.maxSeq, block.seq)
+function walkToolCallBlocks(
+  root: unknown,
+  anchorSeq: number,
+  visit: (block: Record<string, unknown>, effectiveSeq: number) => ToolCallWalkAction | undefined,
+): void {
+  let maxSeenSeq: number | undefined
+  const walk = (block: unknown, depth: number): boolean => {
+    if (!isRecord(block) || depth > MAX_SUBCALL_DEPTH) return false
+    const effectiveSeq =
+      typeof block.seq === 'number'
+        ? block.seq
+        : maxSeenSeq !== undefined
+          ? Math.max(anchorSeq, maxSeenSeq + 1)
+          : anchorSeq
+    const action = visit(block, effectiveSeq)
+    if (action === 'stop') return true
+    if (typeof block.seq === 'number') {
+      maxSeenSeq = maxSeenSeq === undefined ? block.seq : Math.max(maxSeenSeq, block.seq)
+    }
+    if (action === 'skip') return false
+    const subCalls = block.subCalls
+    if (!Array.isArray(subCalls)) return false
+    for (let i = 0; i < subCalls.length; i += 1) {
+      if (walk(subCalls[i], depth + 1)) return true
+    }
+    return false
   }
-  const subCalls = block.subCalls
-  if (!Array.isArray(subCalls)) return undefined
-  for (let i = 0; i < subCalls.length; i += 1) {
-    const found = findToolCallBlock(subCalls[i], callId, preceding, depth + 1)
-    if (found !== undefined) return found
-  }
-  return undefined
+  walk(root, 0)
 }
 
 export function isTurnClosedForCall(
@@ -305,8 +324,18 @@ export function isTurnClosedForCall(
       continue
     }
     if (node.kind === 'tool-call') {
-      const root = isRecord(node.data) ? node.data.root : undefined
-      if (node.id === callId || findToolCallBlock(root, callId) !== undefined) {
+      let found = node.id === callId
+      if (!found) {
+        const root = isRecord(node.data) ? node.data.root : undefined
+        walkToolCallBlocks(root, node.anchorSeq, (block) => {
+          if (block.callId === callId) {
+            found = true
+            return 'stop'
+          }
+          return undefined
+        })
+      }
+      if (found) {
         return node.location?.turn?.status === 'closed'
       }
     }
@@ -379,17 +408,17 @@ export function findCallSeq(
     }
     if (node.kind === 'tool-call') {
       const root = isRecord(node.data) ? node.data.root : undefined
-      const preceding: { maxSeq: number | undefined } = { maxSeq: undefined }
-      const matched = findToolCallBlock(root, callId, preceding)
-      if (matched !== undefined || node.id === callId) {
-        if (typeof matched?.seq === 'number') {
-          best = best === undefined ? matched.seq : Math.max(best, matched.seq)
-        } else if (preceding.maxSeq !== undefined) {
-          const bound = Math.max(node.anchorSeq, preceding.maxSeq + 1)
-          best = best === undefined ? bound : Math.max(best, bound)
-        } else if (best === undefined) {
-          best = node.anchorSeq
+      let matchedSeq: number | undefined
+      walkToolCallBlocks(root, node.anchorSeq, (block, effectiveSeq) => {
+        if (block.callId === callId) {
+          matchedSeq = effectiveSeq
+          return 'stop'
         }
+        return undefined
+      })
+      const seq = matchedSeq ?? (node.id === callId ? node.anchorSeq : undefined)
+      if (seq !== undefined) {
+        best = best === undefined ? seq : Math.max(best, seq)
       }
     }
   }
@@ -840,55 +869,44 @@ interface LatestActiveAsk {
   readonly ask: ActiveAskCall
 }
 
-function scanActiveAskBlock(
-  block: unknown,
-  anchorSeq: number,
-  latest: LatestActiveAsk | null,
-  depth = 0,
-): LatestActiveAsk | null {
-  if (!isToolCallBlock(block) || depth > MAX_SUBCALL_DEPTH) return latest
-  if ('kind' in block || block.interrupted === true) return latest
-  let best = latest
-  if (
-    block.name === ASK_TOOL &&
-    (block.phase === 'preparing' || block.phase === 'start') &&
-    typeof block.callId === 'string' &&
-    block.callId !== ''
-  ) {
-    const seq = typeof block.seq === 'number' ? block.seq : anchorSeq
-    if (best === null || seq >= best.seq) {
-      const rawTitle =
-        typeof block.args?.text === 'function' ? block.args.text('title')?.trim() : undefined
-      const ui = typeof block.args?.text === 'function' ? (block.args.text('ui') ?? '') : ''
-      best = {
-        seq,
-        ask: {
-          callId: block.callId,
-          phase: block.phase,
-          title: rawTitle && rawTitle !== '' ? rawTitle : undefined,
-          ui,
-        },
-      }
-    }
-  }
-  const subCalls = block.subCalls
-  if (!Array.isArray(subCalls)) return best
-  for (let i = 0; i < subCalls.length; i += 1) {
-    best = scanActiveAskBlock(subCalls[i], anchorSeq, best, depth + 1)
-  }
-  return best
+function readTextArg(args: unknown, field: string): string | undefined {
+  if (!isRecord(args) || typeof args.text !== 'function') return undefined
+  const val = (args.text as (name: string) => unknown)(field)
+  return typeof val === 'string' ? val : undefined
 }
 
 export function resolveActiveAskCall(
   snapshot: ChatTargetSnapshot | undefined,
 ): ActiveAskCall | null {
   if (snapshot === undefined) return null
-  let latest: LatestActiveAsk | null = null
+  const best: { current: LatestActiveAsk | null } = { current: null }
   for (const node of snapshot.nodes.values()) {
     if (node.kind !== 'tool-call') continue
     if (node.location?.turn?.status === 'closed') continue
     const root = isRecord(node.data) ? node.data.root : undefined
-    latest = scanActiveAskBlock(root, node.anchorSeq, latest)
+    walkToolCallBlocks(root, node.anchorSeq, (block, effectiveSeq) => {
+      if (block.kind !== undefined || block.interrupted === true) return 'skip'
+      if (
+        block.name === ASK_TOOL &&
+        (block.phase === 'preparing' || block.phase === 'start') &&
+        typeof block.callId === 'string' &&
+        block.callId !== ''
+      ) {
+        if (best.current === null || effectiveSeq >= best.current.seq) {
+          const rawTitle = readTextArg(block.args, 'title')?.trim()
+          best.current = {
+            seq: effectiveSeq,
+            ask: {
+              callId: block.callId,
+              phase: block.phase,
+              title: rawTitle && rawTitle !== '' ? rawTitle : undefined,
+              ui: readTextArg(block.args, 'ui') ?? '',
+            },
+          }
+        }
+      }
+      return undefined
+    })
   }
-  return latest?.ask ?? null
+  return best.current?.ask ?? null
 }
