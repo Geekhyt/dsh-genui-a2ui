@@ -248,6 +248,8 @@ export function apply(ctx: Context, config: ClientConfig = {}): void {
         match: {
           'tool/call': match,
           'tool/result': match,
+          'tool/ptc-dispatch-start': match,
+          'tool/ptc-dispatch': match,
         },
       }),
     'dsh-genui-a2ui: conversation projection',

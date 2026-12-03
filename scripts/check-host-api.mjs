@@ -82,6 +82,13 @@ const REQUIRED_SLOTS = [
   'conversation.user.text.node',
 ]
 
+const REQUIRED_SESSION_EVENTS = [
+  'tool/call',
+  'tool/result',
+  'tool/ptc-dispatch-start',
+  'tool/ptc-dispatch',
+]
+
 if (!existsSync(ASAR_PATH)) {
   console.log(
     `[check-host-api] Skipped: DeepSeek Harness app.asar not present on this machine (${ASAR_PATH}).`,
@@ -107,6 +114,12 @@ for (const sym of REQUIRED_PRIMITIVE_EXPORTS) {
 for (const slot of REQUIRED_SLOTS) {
   if (!raw.includes(slot)) {
     errors.push(`missing client UI slot "${slot}"`)
+  }
+}
+
+for (const evt of REQUIRED_SESSION_EVENTS) {
+  if (!raw.includes(`"${evt}"`) && !raw.includes(`'${evt}'`) && !raw.includes(`\`${evt}\``)) {
+    errors.push(`missing session event "${evt}"`)
   }
 }
 
@@ -148,5 +161,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `[check-host-api] OK: verified ${REQUIRED_PLATFORM_MODULES.length} platform modules, ${injectModules.length} injected client modules, ${REQUIRED_PRIMITIVE_EXPORTS.length} primitives, ${REQUIRED_SLOTS.length} slots, and ${usedTokens.size} CSS tokens against ${ASAR_PATH}.`,
+  `[check-host-api] OK: verified ${REQUIRED_PLATFORM_MODULES.length} platform modules, ${injectModules.length} injected client modules, ${REQUIRED_PRIMITIVE_EXPORTS.length} primitives, ${REQUIRED_SLOTS.length} slots, ${REQUIRED_SESSION_EVENTS.length} session events, and ${usedTokens.size} CSS tokens against ${ASAR_PATH}.`,
 )

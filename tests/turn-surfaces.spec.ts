@@ -22,9 +22,11 @@ import { apply as applyClient } from '../src/client/index.ts'
 import {
   A2UI_SURFACE_NODE_KIND,
   a2uiSurfaceNodeDefinition,
+  buildReplayMessagesForSurfaceCall,
   type ChatTargetSnapshot,
   findCallSeq,
   isTurnClosedForCall,
+  parseAskMeta,
   parseRenderMeta,
   resolveActiveAskCall,
   resolveDockBatch,
@@ -399,6 +401,7 @@ describe('turn-surfaces projection', () => {
       },
       location: { kind: 'step', turn: { turn: 2, status: 'open' } },
     }
+    expect(a2uiSurfaceNodeDefinition.match(failedPtcMatch.event)).toBeNull()
     const failedNode = a2uiSurfaceNodeDefinition.buildViewNode({
       key: 'a2ui:call_rc_2:ptc:3',
       id: 'call_rc_2:ptc:3',
@@ -407,6 +410,16 @@ describe('turn-surfaces projection', () => {
       state: a2uiSurfaceNodeDefinition.start({}, failedPtcMatch),
     })
     expect(failedNode).toBeNull()
+
+    expect(parseRenderMeta({ kind: 'dsh-a2ui', version: 1, messages: [null, 42] })).toBeNull()
+    expect(
+      parseAskMeta({
+        kind: 'dsh-a2ui-ask',
+        version: 1,
+        status: 'answered',
+        messages: [null],
+      }),
+    ).toBeNull()
 
     expect(
       a2uiSurfaceNodeDefinition.match({
@@ -533,6 +546,26 @@ describe('turn-surfaces projection', () => {
               },
             },
           },
+          {
+            kind: A2UI_SURFACE_NODE_KIND,
+            id: 'call_rc_ask:ptc:1',
+            anchorSeq: 51,
+            location: { turn: { turn: 3, status: 'open' } },
+            data: {
+              callId: 'call_rc_ask:ptc:1',
+              turn: 3,
+              seq: 51,
+              title: '订单初稿',
+              placement: 'answer',
+              surfaceIds: ['ask_ptc'],
+              messages: [
+                {
+                  version: '1.0',
+                  createSurface: { surfaceId: 'ask_ptc', catalogId: 'basic' },
+                } as never,
+              ],
+            },
+          },
         ],
       },
     }
@@ -544,7 +577,20 @@ describe('turn-surfaces projection', () => {
       ui: 'surface("ask_ptc")\nroot = Button(Text("确认"), action=Event("ok"))',
     })
     expect(findCallSeq(runningPtcAskSnap, 'call_rc_ask:ptc:1')).toBe(51)
-    expect(findCallSeq(runningPtcAskSnap, 'call_rc_ask:ptc:2')).toBe(50)
+    const ptc2Seq = findCallSeq(runningPtcAskSnap, 'call_rc_ask:ptc:2')
+    expect(ptc2Seq).toBe(52)
+    const replayed = buildReplayMessagesForSurfaceCall(
+      runningPtcAskSnap,
+      [
+        {
+          version: '1.0',
+          updateDataModel: { surfaceId: 'ask_ptc', path: '/ok', value: true },
+        } as never,
+      ],
+      ['ask_ptc'],
+      ptc2Seq,
+    )
+    expect(replayed).toHaveLength(2)
     expect(isTurnClosedForCall(runningPtcAskSnap, 'call_rc_ask:ptc:2')).toBe(false)
 
     const closedAndInterruptedSnap: ChatTargetSnapshot = {
