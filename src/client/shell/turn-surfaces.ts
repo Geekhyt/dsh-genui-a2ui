@@ -190,13 +190,6 @@ function extractSettledFromResult(
   }
 }
 
-export const A2UI_SURFACE_EVENT_TYPES = [
-  'tool/call',
-  'tool/result',
-  'tool/ptc-dispatch-start',
-  'tool/ptc-dispatch',
-] as const
-
 export const a2uiSurfaceNodeDefinition = {
   kind: A2UI_SURFACE_NODE_KIND,
   target: 'chat',
@@ -241,15 +234,12 @@ export const a2uiSurfaceNodeDefinition = {
   },
 }
 
-export const a2uiSurfaceEventMatchers: Record<
-  (typeof A2UI_SURFACE_EVENT_TYPES)[number],
-  typeof a2uiSurfaceNodeDefinition.match
-> = {
+export const a2uiSurfaceEventMatchers = {
   'tool/call': a2uiSurfaceNodeDefinition.match,
   'tool/result': a2uiSurfaceNodeDefinition.match,
   'tool/ptc-dispatch-start': a2uiSurfaceNodeDefinition.match,
   'tool/ptc-dispatch': a2uiSurfaceNodeDefinition.match,
-}
+} as const satisfies Record<string, typeof a2uiSurfaceNodeDefinition.match>
 
 export interface ChatTargetSnapshot {
   readonly order?: readonly string[]
@@ -871,7 +861,7 @@ interface LatestActiveAsk {
 
 function readTextArg(args: unknown, field: string): string | undefined {
   if (!isRecord(args) || typeof args.text !== 'function') return undefined
-  const val = (args.text as (name: string) => unknown)(field)
+  const val = (args as { readonly text: (name: string) => unknown }).text(field)
   return typeof val === 'string' ? val : undefined
 }
 

@@ -263,7 +263,7 @@ npm run eval:llm -- --mode=mock --strategy=both
 # Verify compatibility against installed DeepSeek Harness.app (12 platform modules, 7 injected modules, 30 primitives, 5 slots, 4 session events, 39 CSS tokens)
 npm run check:host-api
 
-# Inspect npm publish tarball contents (exact 18 files)
+# Inspect npm publish tarball contents (exact 19 files)
 npm pack --dry-run --ignore-scripts
 
 # Launch isolated DSH Web profile (.dsh-dev) on http://127.0.0.1:18992 + scripted Mock LLM (18991)

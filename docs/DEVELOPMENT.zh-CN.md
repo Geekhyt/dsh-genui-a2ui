@@ -263,7 +263,7 @@ npm run eval:llm -- --mode=mock --strategy=both
 # 核验与本机 DeepSeek Harness.app 内部契约兼容性（12 平台模块、7 注入模块、30 原语、5 Slots、4 条会话事件、39 CSS 变量）
 npm run check:host-api
 
-# 预览 npm 发布包文件清单与体积（精确 18 个文件）
+# 预览 npm 发布包文件清单与体积（精确 19 个文件）
 npm pack --dry-run --ignore-scripts
 
 # 启动独立隔离的 DSH Web 环境（.dsh-dev，http://127.0.0.1:18992）与脚本化 Mock LLM（18991）
