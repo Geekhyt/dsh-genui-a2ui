@@ -109,7 +109,7 @@
     "@a2ui/markdown-it": {
       "@a2ui/web_core": "$@a2ui/web_core"
     },
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "katex": "^0.19.1"
   },
   "peerDependencies": {
