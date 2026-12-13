@@ -2,6 +2,19 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.18] - 2026-12-14
+
+### Fixed
+- **Subagent Guard Misclassification on Forked, `rewind`, and `side` User Sessions (`src/host/render-tool.ts`, `docs/adr/ADR-0004-tool-channel-compiler-and-hydration.md`, `#29`, `#30`)**:
+  - Replaced bare `SessionHeader.parentSession` and `session.parentId` checks in `isSubagentCall()` with DeepSeek Harness's authoritative subagent signals (`session.header.origin === 'subagent'`, or positive safe-integer `session.header.delegationDepth` / `options.subagentDepth`), restoring `a2ui_render`, `a2ui_ask`, `A2UI_SYSTEM_GUIDANCE`, and `a2ui` skill availability in historical/modern forked main sessions, `rewind` sessions, and `side` conversations while keeping spawned, fork-backend, and cold-resumed subagents blocked.
+  - Exported `SessionOrigin = 'subagent' | 'side' | 'rewind'` and narrowed `ToolExec` to real DSH runtime fields (removing dead `parentSession`/`parentId`, fictional `session.origin`, and non-DSH `parentCallId`/`agent.isSubagent`/`agent.parent` checks), turning accidental `parentSession` reads into a compile-time `tsc` error and preventing false positives on main-session PTC nested calls (`exec.parent`).
+  - Updated `docs/adr/ADR-0004-tool-channel-compiler-and-hydration.md` to document the current subagent guard contract and added regression coverage across `tests/host.spec.ts`, `tests/p0-and-prompts.spec.ts`, `tests/skill-and-status-feedback.spec.ts`, `tests/review-v044-hardening.spec.ts`, and `tests/composition-audit-v048.spec.ts`.
+
+### Changed
+- **Dependency & CI Maintenance (`package.json`, `.github/workflows/`)**:
+  - Includes recent dependency updates since `v0.5.17`: `@a2ui/*` ecosystem group (`#24`, `#25`), `dompurify` (`#24`), `mermaid` `12.4.0` (`#26`), `@biomejs/biome` `2.6.9` (`#27`), `@types/node` `22.20.7` (`#28`), and `actions/cache` v6 (`#11`).
+  - Verified full automated, formal & live release gate: **52 suites / 326 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs, **6/6** bundle budgets (`lib/index.js = 843.36 kB / 230.40 kB gzip`, `lib/client.js = 81.27 kB / 22.69 kB gzip`), `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api`, and live DeepSeek Harness `0.2.2-rc.5` end-to-end verification on historical fork (`a2ui_render` + `a2ui_ask`) and spawned subagent isolation.
+
 ## [0.5.17] - 2026-12-04
 
 ### Fixed
