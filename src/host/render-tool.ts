@@ -22,10 +22,17 @@ export interface ToolExec {
   readonly agent?: {
     readonly isSubagent?: boolean
     readonly parent?: unknown
+    readonly options?: { readonly subagentDepth?: unknown }
     readonly session?: {
       readonly id?: unknown
       readonly parentId?: unknown
-      readonly header?: { readonly id?: unknown; readonly parentSession?: unknown }
+      readonly origin?: unknown
+      readonly header?: {
+        readonly id?: unknown
+        readonly parentSession?: unknown
+        readonly origin?: unknown
+        readonly delegationDepth?: unknown
+      }
     }
   }
 }
@@ -153,6 +160,14 @@ export function sessionIdOf(exec: ToolExec | undefined): string {
   )
 }
 
+function isSubagentOrigin(raw: unknown): boolean {
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'subagent'
+}
+
+function isPositiveDepth(raw: unknown): boolean {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+}
+
 export function isSubagentCall(exec: ToolExec | undefined): boolean {
   if (!exec) return false
   if (typeof exec.parentCallId === 'string') {
@@ -162,8 +177,10 @@ export function isSubagentCall(exec: ToolExec | undefined): boolean {
   }
   if (exec.agent?.isSubagent === true) return true
   if (exec.agent?.parent !== undefined && exec.agent?.parent !== null) return true
-  if (nonEmptyId(exec.agent?.session?.parentId) !== undefined) return true
-  if (nonEmptyId(exec.agent?.session?.header?.parentSession) !== undefined) return true
+  if (isSubagentOrigin(exec.agent?.session?.header?.origin)) return true
+  if (isSubagentOrigin(exec.agent?.session?.origin)) return true
+  if (isPositiveDepth(exec.agent?.session?.header?.delegationDepth)) return true
+  if (isPositiveDepth(exec.agent?.options?.subagentDepth)) return true
   return false
 }
 

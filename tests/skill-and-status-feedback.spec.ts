@@ -155,7 +155,9 @@ describe('Issue 1 & Issue 2 regression suite: dynamic skill unregistration and b
     const agentB = { session: { id: 'sess-b' } }
     const agentC = { session: { id: 'sess-c' } }
     const forkedMainAgent = { session: { id: 'sess-fork', header: { parentSession: 'sess-a' } } }
-    const subAgent = { session: { id: 'sess-sub', header: { parentSession: 'sess-a' } } }
+    const subAgent = {
+      session: { id: 'sess-sub', header: { parentSession: 'sess-a', origin: 'subagent' } },
+    }
 
     const initialList = await registeredProvider!.list({ cwd: '/repo', scope: agentA })
     expect(initialList).toHaveLength(DOMAIN_SKILL_NAMES.length)
