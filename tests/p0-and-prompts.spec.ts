@@ -162,6 +162,43 @@ describe('Prompt optimizations & cross-restart update=true hydration', () => {
     expect(renderWhen?.({ agent: subAgent })).toBe(false)
     expect(registeredSection!.text({ scope: subAgent })).toBe('')
 
+    for (const forkedMainAgent of [
+      { session: { id: 'sess-prompt-fork', header: { parentSession: 'sess-prompt' } } },
+      {
+        session: {
+          id: 'sess-prompt-rewind',
+          header: { parentSession: 'sess-prompt', origin: 'rewind' },
+        },
+      },
+      {
+        session: {
+          id: 'sess-prompt-side',
+          header: { parentSession: 'sess-prompt', origin: 'side' },
+        },
+      },
+    ]) {
+      expect(renderWhen?.({ agent: forkedMainAgent })).toBe(true)
+      expect(registeredSection!.text({ scope: forkedMainAgent })).toBe(A2UI_SYSTEM_GUIDANCE)
+    }
+
+    for (const delegatedSubAgent of [
+      {
+        session: {
+          id: 'sess-prompt-sub-origin',
+          header: { parentSession: 'sess-prompt', origin: 'subagent' },
+        },
+      },
+      {
+        session: {
+          id: 'sess-prompt-sub-depth',
+          header: { parentSession: 'sess-prompt', delegationDepth: 1 },
+        },
+      },
+    ]) {
+      expect(renderWhen?.({ agent: delegatedSubAgent })).toBe(false)
+      expect(registeredSection!.text({ scope: delegatedSubAgent })).toBe('')
+    }
+
     toolAdmitted = false
     expect(registeredSection!.text({ scope: mainAgent })).toBe('')
     toolAdmitted = true

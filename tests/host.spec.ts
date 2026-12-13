@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { PendingAskRegistry } from '../src/host/ask-tool.ts'
+import { createAskTool, PendingAskRegistry } from '../src/host/ask-tool.ts'
 import { findDeepestFunctionCallSites } from '../src/host/depth-diagnostics.ts'
 import { createGenerator, SurfaceSessions } from '../src/host/generator.ts'
-import { createRenderTool } from '../src/host/render-tool.ts'
+import { createRenderTool, isSubagentCall } from '../src/host/render-tool.ts'
 import { A2UI_SYSTEM_GUIDANCE } from '../src/index.ts'
 import { evaluateCalcExpression } from '../src/shared/calc-engine.ts'
 import { A2UI_LIMITS } from '../src/shared/catalog-schema.ts'
@@ -267,5 +267,169 @@ describe('a2ui_render host tool', () => {
     expect(A2UI_SYSTEM_GUIDANCE).toContain(
       'Select(label, options, value=$/str, placeholder?, searchable?)',
     )
+  })
+})
+
+describe('Issue #29: forked, rewind, and side main sessions vs delegated subagents', () => {
+  const issue29RenderPayload = {
+    title: 'A2UI 主会话身份核验',
+    ui: 'surface("a2ui-identity-check")\nroot = Callout("主会话展示测试", tone="info")',
+  }
+
+  const allowedMainCases = [
+    {
+      label: 'historical ordinary fork',
+      sid: 'sess-fork',
+      exec: {
+        agent: {
+          session: {
+            header: { id: 'sess-fork', parentSession: 'sess-main', isSeeded: true },
+          },
+        },
+      },
+    },
+    {
+      label: 'rewind session',
+      sid: 'sess-rewind',
+      exec: {
+        agent: {
+          session: {
+            header: { id: 'sess-rewind', parentSession: 'sess-main', origin: 'rewind' },
+          },
+        },
+      },
+    },
+    {
+      label: 'side conversation',
+      sid: 'sess-side',
+      exec: {
+        agent: {
+          session: {
+            header: { id: 'sess-side', parentSession: 'sess-main', origin: 'side' },
+          },
+        },
+      },
+    },
+    {
+      label: 'flat session parentId',
+      sid: 'sess-fork-flat',
+      exec: {
+        agent: {
+          session: {
+            id: 'sess-fork-flat',
+            parentId: 'sess-main',
+          },
+        },
+      },
+    },
+  ]
+
+  const blockedSubagentCases = [
+    {
+      label: 'header origin=subagent',
+      exec: {
+        agent: {
+          session: {
+            header: { parentSession: 'sess-main', origin: 'subagent' },
+          },
+        },
+      },
+    },
+    {
+      label: 'session origin=subagent',
+      exec: {
+        agent: {
+          session: {
+            id: 'sess-sub-origin',
+            origin: 'subagent',
+          },
+        },
+      },
+    },
+    {
+      label: 'header delegationDepth=1',
+      exec: {
+        agent: {
+          session: {
+            header: { parentSession: 'sess-main', delegationDepth: 1 },
+          },
+        },
+      },
+    },
+    {
+      label: 'options subagentDepth=1',
+      exec: {
+        agent: {
+          options: { subagentDepth: 1 },
+        },
+      },
+    },
+  ]
+
+  const boundaryNonSubagentCases = [
+    { agent: { session: { header: { delegationDepth: 0 } } } },
+    { agent: { options: { subagentDepth: 0 } } },
+    { agent: { session: { header: { delegationDepth: -1 } } } },
+    { agent: { session: { header: { delegationDepth: Number.NaN } } } },
+    { agent: { session: { header: { origin: '  ' } } } },
+    { agent: { session: { header: { origin: 'user' } } } },
+  ]
+
+  it('returns false in isSubagentCall for forked, rewind, side, and boundary non-subagent sessions while blocking delegated subagents', () => {
+    for (const item of allowedMainCases) {
+      expect(isSubagentCall(item.exec), item.label).toBe(false)
+    }
+    for (const item of blockedSubagentCases) {
+      expect(isSubagentCall(item.exec), item.label).toBe(true)
+    }
+    for (const exec of boundaryNonSubagentCases) {
+      expect(isSubagentCall(exec)).toBe(false)
+    }
+  })
+
+  it('allows a2ui_render for forked, rewind, and side main sessions while rejecting delegated subagents', async () => {
+    const sessions = new SurfaceSessions(createGenerator())
+    const renderTool = createRenderTool(sessions)
+
+    for (const item of allowedMainCases) {
+      const rendered = await renderTool.execute(issue29RenderPayload, item.exec)
+      expect(rendered.status, item.label).toBe('rendered')
+      expect(rendered.title, item.label).toBe('A2UI 主会话身份核验')
+      expect(rendered.surfaceIds, item.label).toEqual(['a2ui-identity-check'])
+    }
+
+    for (const item of blockedSubagentCases) {
+      await expect(renderTool.execute(issue29RenderPayload, item.exec), item.label).rejects.toThrow(
+        /subagent/,
+      )
+    }
+  })
+
+  it('allows a2ui_ask for forked, rewind, and side main sessions while rejecting delegated subagents', async () => {
+    const sessions = new SurfaceSessions(createGenerator())
+    const asks = new PendingAskRegistry()
+    const askTool = createAskTool(sessions, asks)
+    const askPayload = {
+      title: '分叉会话交互确认',
+      ui: 'surface("ask_fork")\nroot = Card(Button(Text("确认"), action=Event("confirm")))',
+    }
+
+    for (const item of allowedMainCases) {
+      const callId = `call_${item.sid}`
+      const pending = askTool.execute(askPayload, { callId, ...item.exec })
+      const settled = asks.settle(item.sid, {
+        callId,
+        action: 'confirm',
+        surfaceId: 'ask_fork',
+      })
+      const result = await pending
+      expect(settled, item.label).toBe(true)
+      expect(result.status, item.label).toBe('answered')
+      expect(result.action, item.label).toBe('confirm')
+    }
+
+    for (const item of blockedSubagentCases) {
+      await expect(askTool.execute(askPayload, item.exec), item.label).rejects.toThrow(/subagent/)
+    }
   })
 })
