@@ -492,6 +492,40 @@ function applyChartInteractiveState(
   return nextOption
 }
 
+export const MAX_CHART_HANDOFF_ENTRIES = 128
+
+interface ChartHandoffEntry {
+  readonly kind: string | undefined
+  readonly interactiveState: ChartInteractiveState | null
+}
+
+const chartHandoffRegistry = /* @__PURE__ */ new Map<string, ChartHandoffEntry>()
+
+export function resetChartHandoffRegistryForTests(): void {
+  chartHandoffRegistry.clear()
+}
+
+function recordChartHandoff(
+  key: string,
+  kind: string | undefined,
+  interactiveState: ChartInteractiveState | null,
+): void {
+  chartHandoffRegistry.delete(key)
+  chartHandoffRegistry.set(key, { kind, interactiveState })
+  while (chartHandoffRegistry.size > MAX_CHART_HANDOFF_ENTRIES) {
+    const oldest = chartHandoffRegistry.keys().next()
+    if (oldest.done) break
+    chartHandoffRegistry.delete(oldest.value)
+  }
+}
+
+function consumeChartHandoff(key: string, kind: string | undefined): ChartHandoffEntry | null {
+  const entry = chartHandoffRegistry.get(key)
+  if (entry === undefined) return null
+  chartHandoffRegistry.delete(key)
+  return entry.kind === kind ? entry : null
+}
+
 export function useEChartsMount(params: {
   readonly hostRef: RefObject<HTMLDivElement | null>
   readonly chunk: EchartsChunkModule | null
@@ -500,6 +534,8 @@ export function useEChartsMount(params: {
   readonly mounted?: boolean | undefined
   readonly chartKind?: string | undefined
   readonly dataIdentity?: unknown
+  readonly handoffKey?: string | undefined
+  readonly handoffRole?: 'preview' | 'settled' | undefined
   readonly onPointClick: (event: EChartsClickParams) => void
   readonly onContainerWidth: (width: number) => void
 }): EChartsMountHandle {
@@ -511,6 +547,8 @@ export function useEChartsMount(params: {
     mounted = true,
     chartKind,
     dataIdentity,
+    handoffKey,
+    handoffRole,
     onPointClick,
     onContainerWidth,
   } = params
@@ -521,6 +559,16 @@ export function useEChartsMount(params: {
   chartKindRef.current = chartKind
   const dataIdRef = useRef<unknown>(dataIdentity)
   dataIdRef.current = dataIdentity
+  const handoffKeyRef = useRef<string | undefined>(handoffKey)
+  handoffKeyRef.current = handoffKey
+  const handoffRoleRef = useRef<'preview' | 'settled' | undefined>(handoffRole)
+  handoffRoleRef.current = handoffRole
+  const pendingHandoffRef = useRef<{
+    readonly key: string
+    readonly kind: string | undefined
+    readonly state: ChartInteractiveState | null
+    syncPending: boolean
+  } | null>(null)
   const savedInteractiveRef = useRef<{
     readonly kind: string | undefined
     readonly dataId: unknown
@@ -536,20 +584,26 @@ export function useEChartsMount(params: {
   onContainerWidthRef.current = onContainerWidth
 
   useIsomorphicLayoutEffect(() => {
-    if (!mounted) return
+    if (!mounted) {
+      pendingHandoffRef.current = null
+      return
+    }
     const el = hostRef.current
     if (!el) return
     const initialW = Math.round(el.clientWidth)
     if (initialW > 0) onContainerWidthRef.current(initialW)
   }, [chunk, hostRef, mounted])
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!chunk || !mounted) return
     const el = hostRef.current
     if (!el) return
     let resizeRaf = 0
-    let suppressEntrance = prevDarkRef.current !== undefined && prevDarkRef.current !== dark
+    const themeChanged = prevDarkRef.current !== undefined && prevDarkRef.current !== dark
     prevDarkRef.current = dark
+    if (themeChanged) {
+      pendingHandoffRef.current = null
+    }
 
     const ensureInit = (): ReturnType<EchartsChunkModule['initChartInstance']> | null => {
       if (chartRef.current) return chartRef.current
@@ -557,6 +611,39 @@ export function useEChartsMount(params: {
       const h = Math.round(el.clientHeight)
       if (w === 0 || h === 0) return null
       onContainerWidthRef.current(w)
+
+      const curKey = handoffKeyRef.current
+      const curRole = handoffRoleRef.current
+      const curKind = chartKindRef.current
+      let matchedHandoff =
+        !themeChanged &&
+        curRole === 'settled' &&
+        curKey !== undefined &&
+        curKey !== '' &&
+        pendingHandoffRef.current?.key === curKey &&
+        pendingHandoffRef.current.kind === curKind
+          ? pendingHandoffRef.current
+          : null
+      if (
+        !themeChanged &&
+        matchedHandoff === null &&
+        curRole === 'settled' &&
+        curKey !== undefined &&
+        curKey !== ''
+      ) {
+        const consumed = consumeChartHandoff(curKey, curKind)
+        if (consumed !== null) {
+          matchedHandoff = {
+            key: curKey,
+            kind: curKind,
+            state: consumed.interactiveState,
+            syncPending: true,
+          }
+          pendingHandoffRef.current = matchedHandoff
+        }
+      }
+
+      const suppressEntrance = themeChanged || matchedHandoff !== null
       const instance = chunk.initChartInstance(el, dark)
       chartRef.current = instance
       instance.on('click', (clickParams: EChartsClickParams) => {
@@ -565,12 +652,12 @@ export function useEChartsMount(params: {
       if (optionRef.current) {
         const saved = savedInteractiveRef.current
         savedInteractiveRef.current = null
-        const restored =
-          saved && saved.kind === chartKindRef.current && saved.dataId === dataIdRef.current
-            ? applyChartInteractiveState(optionRef.current, saved.state)
-            : optionRef.current
+        const savedState =
+          saved && saved.kind === curKind && saved.dataId === dataIdRef.current
+            ? saved.state
+            : (matchedHandoff?.state ?? null)
+        const restored = applyChartInteractiveState(optionRef.current, savedState)
         const initialOpt = suppressEntrance ? { ...restored, animation: false } : restored
-        suppressEntrance = false
         instance.setOption(initialOpt, { notMerge: true })
         lastAppliedOptionRef.current = optionRef.current
       }
@@ -609,7 +696,16 @@ export function useEChartsMount(params: {
       if (resizeRaf !== 0 && typeof window !== 'undefined') {
         window.cancelAnimationFrame(resizeRaf)
       }
+      const hadChart = chartRef.current !== null
       const captured = captureChartInteractiveState(chartRef.current)
+      if (
+        hadChart &&
+        handoffRoleRef.current === 'preview' &&
+        handoffKeyRef.current !== undefined &&
+        handoffKeyRef.current !== ''
+      ) {
+        recordChartHandoff(handoffKeyRef.current, prevKindRef.current, captured)
+      }
       savedInteractiveRef.current = captured
         ? { kind: prevKindRef.current, dataId: prevDataIdRef.current, state: captured }
         : null
@@ -619,7 +715,7 @@ export function useEChartsMount(params: {
     }
   }, [chunk, dark, hostRef, mounted])
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const inst = chartRef.current
     if (!option || !inst) {
       prevKindRef.current = chartKind
@@ -635,8 +731,14 @@ export function useEChartsMount(params: {
       prevKindRef.current === chartKind && prevDataIdRef.current === dataIdentity
     prevKindRef.current = chartKind
     prevDataIdRef.current = dataIdentity
-    const saved = preserveInteractive ? captureChartInteractiveState(inst) : null
-    const nextOption = applyChartInteractiveState(option, saved)
+    const pending = pendingHandoffRef.current
+    pendingHandoffRef.current = null
+    const suppressSyncAnimation = preserveInteractive && pending?.syncPending === true
+    const saved = preserveInteractive
+      ? (captureChartInteractiveState(inst) ?? pending?.state ?? null)
+      : null
+    const withState = applyChartInteractiveState(option, saved)
+    const nextOption = suppressSyncAnimation ? { ...withState, animation: false } : withState
     inst.setOption(nextOption, { notMerge: true })
     lastAppliedOptionRef.current = option
   }, [chunk, option, chartKind, dataIdentity])

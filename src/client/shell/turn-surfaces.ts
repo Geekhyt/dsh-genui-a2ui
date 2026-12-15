@@ -300,37 +300,78 @@ function walkToolCallBlocks(
   walk(root, 0)
 }
 
+interface SnapshotTurnIndex {
+  readonly callClosed: Map<string, boolean>
+  readonly callTurn: Map<string, number>
+  readonly openTurns: Set<number>
+}
+
+const snapshotTurnIndexCache = /* @__PURE__ */ new WeakMap<ChatTargetSnapshot, SnapshotTurnIndex>()
+
+function getSnapshotTurnIndex(snapshot: ChatTargetSnapshot): SnapshotTurnIndex {
+  const cached = snapshotTurnIndexCache.get(snapshot)
+  if (cached !== undefined) return cached
+  const callClosed = new Map<string, boolean>()
+  const callTurn = new Map<string, number>()
+  const openTurns = new Set<number>()
+  const recordCall = (id: unknown, closed: boolean, turnNum: number | undefined) => {
+    if (typeof id !== 'string' || id === '') return
+    if (!closed || !callClosed.has(id)) {
+      callClosed.set(id, closed)
+    }
+    if (turnNum !== undefined && !callTurn.has(id)) {
+      callTurn.set(id, turnNum)
+    }
+  }
+  for (const node of snapshot.nodes.values()) {
+    const turnInfo = node.location?.turn
+    const status = turnInfo?.status
+    const closed = status === 'closed'
+    const turnNum = typeof turnInfo?.turn === 'number' ? turnInfo.turn : undefined
+    if (status !== undefined && !closed && turnNum !== undefined) {
+      openTurns.add(turnNum)
+    }
+    if (node.kind === A2UI_SURFACE_NODE_KIND) {
+      const data = node.data as SettledA2uiCall | undefined
+      const effectiveTurn = turnNum ?? (typeof data?.turn === 'number' ? data.turn : undefined)
+      recordCall(node.id, closed, effectiveTurn)
+      recordCall(data?.callId, closed, effectiveTurn)
+      if (status !== undefined && !closed && effectiveTurn !== undefined) {
+        openTurns.add(effectiveTurn)
+      }
+      continue
+    }
+    if (node.kind === 'tool-call') {
+      recordCall(node.id, closed, turnNum)
+      const root = isRecord(node.data) ? node.data.root : undefined
+      walkToolCallBlocks(root, node.anchorSeq, (block) => {
+        recordCall(block.callId, closed, turnNum)
+        return undefined
+      })
+    }
+  }
+  const index = { callClosed, callTurn, openTurns }
+  snapshotTurnIndexCache.set(snapshot, index)
+  return index
+}
+
 export function isTurnClosedForCall(
   snapshot: ChatTargetSnapshot | undefined,
   callId: string,
 ): boolean {
   if (snapshot === undefined || callId === '') return false
-  for (const node of snapshot.nodes.values()) {
-    if (node.kind === A2UI_SURFACE_NODE_KIND) {
-      const data = node.data as SettledA2uiCall | undefined
-      if (node.id === callId || data?.callId === callId) {
-        return node.location?.turn?.status === 'closed'
-      }
-      continue
-    }
-    if (node.kind === 'tool-call') {
-      let found = node.id === callId
-      if (!found) {
-        const root = isRecord(node.data) ? node.data.root : undefined
-        walkToolCallBlocks(root, node.anchorSeq, (block) => {
-          if (block.callId === callId) {
-            found = true
-            return 'stop'
-          }
-          return undefined
-        })
-      }
-      if (found) {
-        return node.location?.turn?.status === 'closed'
-      }
-    }
-  }
-  return false
+  const index = getSnapshotTurnIndex(snapshot)
+  const turnNum = index.callTurn.get(callId)
+  if (turnNum !== undefined && index.openTurns.has(turnNum)) return false
+  return index.callClosed.get(callId) ?? false
+}
+
+export function isTurnOpenInSnapshot(
+  snapshot: ChatTargetSnapshot | undefined,
+  turnNumber: number,
+): boolean {
+  if (snapshot === undefined) return false
+  return getSnapshotTurnIndex(snapshot).openTurns.has(turnNumber)
 }
 
 const orderedCallsCache = new WeakMap<ChatTargetSnapshot, readonly SettledA2uiCall[]>()
