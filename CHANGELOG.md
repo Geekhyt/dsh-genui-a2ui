@@ -2,6 +2,20 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.19] - 2026-12-16
+
+### Fixed
+- **Zero-Flicker Streaming-to-Settled Chart Handoff Between `ToolView` and `TurnTailView` (`src/client/shell/`, `src/client/runtime/SurfaceView.tsx`, `src/client/dom-hooks.ts`, `src/client/catalog/`, `#31`)**:
+  - Added a unified `WeakMap<ChatTargetSnapshot, SnapshotTurnIndex>` turn-closure index in `src/client/shell/turn-surfaces.ts` (`isTurnClosedForCall`, `isTurnOpenInSnapshot`) so `A2uiToolView` keeps settled `answer` surfaces mounted (`data-state="live-settled"`, `handoffRole="preview"`) after `tool/result` until `turn/end` closes the turn, eliminating the blackout gap before `conversation.chat.turnTail` mounts while guaranteeing strict mutual exclusion with `TurnTailView` (`handoffRole="settled"`) and zero extra re-renders on historical rows.
+  - Added semantic surface-map equivalence checking (`areSurfaceMapsSemanticallyEquivalent`) in `src/client/runtime/SurfaceView.tsx` so switching from incremental client streaming messages (`StreamingExpressSession`) to the host's coalesced settled message reuses the existing surface and ECharts instance in place instead of calling `deleteSurface` and remounting.
+  - Switched ECharts mount initialization and option synchronization in `src/client/dom-hooks.ts` to synchronous `useIsomorphicLayoutEffect`, and added a bounded `chartHandoffRegistry` (`MAX_CHART_HANDOFF_ENTRIES = 128`, populated on `preview` unmount and consumed once by the matching `settled` chart via `SurfaceChartHandoffContext`) to suppress redundant ~1000ms entrance animation replay across the same-frame slot handoff while preserving interactive transitions afterward.
+
+### Changed
+- **Formal Model Alignment & Regression Verification (`specs/SurfaceTurnLifecycle.{tla,cfg}`, `docs/adr/ADR-0008-formal-verification-and-invariants.md`, `tests/`)**:
+  - Extended `specs/SurfaceTurnLifecycle.tla` and `SurfaceTurnLifecycle.cfg` with `result_open`, `ToolSettleAnswer`, `MoveAnswerToDock`, `CloseAnswerTurn`, `NoDualAnswerMount`, and `NoAnswerBlackoutGap` invariants, and synced `docs/adr/ADR-0008-formal-verification-and-invariants.md`.
+  - Added handoff continuity, semantic equivalence, synchronous animation suppression, and TLC counterexample regression tests in `tests/interactive-dom-convergence.dom.spec.tsx`, `tests/formal-specs.spec.ts`, and `tests/turn-surfaces.spec.ts`.
+  - Verified full automated, formal & live release gate: **52 suites / 331 tests**, **39/39** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs (`SurfaceTurnLifecycle`: **58,811** distinct states), **6/6** bundle budgets (`lib/index.js = 843.36 kB / 230.40 kB gzip`, `lib/client.js = 82.80 kB / 23.19 kB gzip`), `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api`, live `qa:visual` (**50/50** Dark & Light), live `qa:e2e` (**26/26**), and live DeepSeek Harness Web CDP frame-by-frame handoff verification (**5/5** Dark & Light scenarios: blackout reduced from `124–195 ms` to `0 ms`, `0` dual-mount frames).
+
 ## [0.5.18] - 2026-12-14
 
 ### Fixed

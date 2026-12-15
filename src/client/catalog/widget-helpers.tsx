@@ -35,6 +35,15 @@ export const SurfaceReadOnlyContext = createContext(false)
 
 export const SurfaceResetKeyContext = createContext('0:0')
 
+export interface SurfaceChartHandoffContextValue {
+  readonly role: 'preview' | 'settled'
+  readonly sessionId: string
+}
+
+export const SurfaceChartHandoffContext = createContext<SurfaceChartHandoffContextValue | null>(
+  null,
+)
+
 export const ModalCloseContext = createContext<(() => void) | null>(null)
 
 export const ModalOpenContext = createContext<(() => void) | null>(null)
