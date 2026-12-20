@@ -856,6 +856,10 @@ export function resolveDockBatch(snapshot: ChatTargetSnapshot | undefined): Dock
   return batch
 }
 
+export function isA2uiStatusReadOnlyText(text: string): boolean {
+  return text.startsWith('当前状态：') || /^status:/i.test(text)
+}
+
 export function parseA2uiEnabledFromStatusText(text: string): boolean | null {
   if (text.includes('已开启') || /\benabled\b/i.test(text)) return true
   if (text.includes('已关闭') || /\bdisabled\b/i.test(text)) return false
@@ -878,6 +882,7 @@ export function resolveLatestA2uiCommandState(
       | undefined
     if (data?.name !== 'a2ui') continue
     if (data.outcome?.kind !== 'success' || typeof data.outcome.text !== 'string') continue
+    if (isA2uiStatusReadOnlyText(data.outcome.text)) continue
     const enabled = parseA2uiEnabledFromStatusText(data.outcome.text)
     if (enabled === null) continue
     const seq = typeof data.seq === 'number' ? data.seq : node.anchorSeq

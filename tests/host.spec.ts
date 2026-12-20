@@ -198,7 +198,10 @@ describe('a2ui_render host tool', () => {
       sid,
       'deleteSurface("kv_s")\nsurface("kv_s")\n$/env = [{ key: "DB_TOKEN", value: "tok-999" }]\nroot = Card(KvEditor(items=$/env))',
     )
-    expect(sessions.getSessionRedactionState(sid).obscuredPointers.has('/env/0/value')).toBe(true)
+    const recreatedRedaction = sessions.getSessionRedactionState(sid)
+    expect(recreatedRedaction.kvPointers.has('/env')).toBe(true)
+    expect(recreatedRedaction.obscuredPointers.has('/env/0/value')).toBe(false)
+    expect(recreatedRedaction.secretExact.has('tok-999')).toBe(true)
 
     let deepProto: Record<string, unknown> = Object.defineProperty({}, '__proto__', {
       value: { polluted: true },

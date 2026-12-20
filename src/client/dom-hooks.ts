@@ -74,6 +74,24 @@ export function useTransientKey<T>(durationMs = 1500): readonly [T | null, (key:
   return [activeKey, trigger] as const
 }
 
+export interface KeyboardEventLike {
+  readonly isComposing?: boolean | undefined
+  readonly keyCode?: number | undefined
+  readonly nativeEvent?: {
+    readonly isComposing?: boolean | undefined
+    readonly keyCode?: number | undefined
+  }
+}
+
+export function isImeComposingEvent(e: KeyboardEventLike): boolean {
+  return (
+    e.isComposing === true ||
+    e.keyCode === 229 ||
+    e.nativeEvent?.isComposing === true ||
+    e.nativeEvent?.keyCode === 229
+  )
+}
+
 interface GlobalOverlayState {
   readonly escapeHandlerStack: Array<() => void>
   readonly dialogFocusStack: DialogFocusEntry[]
@@ -107,7 +125,7 @@ function getGlobalOverlayState(): GlobalOverlayState {
     const escapeHandlerStack: Array<() => void> = []
     const dialogFocusStack: DialogFocusEntry[] = []
     const dispatchTopEscape = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || escapeHandlerStack.length === 0) return
+      if (e.key !== 'Escape' || isImeComposingEvent(e) || escapeHandlerStack.length === 0) return
       if (isInsideUnmanagedHostOverlay()) return
       const top = escapeHandlerStack[escapeHandlerStack.length - 1]
       if (!top) return

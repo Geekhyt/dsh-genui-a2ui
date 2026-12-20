@@ -7,7 +7,7 @@ import {
 } from '../file-opener.tsx'
 import { useShellMessages } from '../i18n.ts'
 import { LazySurfaceGroupView, useLazyStreamingExpress } from './LazySurfaceGroupView.tsx'
-import css from '../SurfaceView.module.css'
+import css from './ShellSurface.module.css'
 import type { SurfaceActionCallback } from '../runtime/SurfaceView.tsx'
 import {
   buildReplayMessagesForSurfaceCall,
