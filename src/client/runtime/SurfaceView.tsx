@@ -149,6 +149,7 @@ const HostMarkdown = memo(function HostMarkdown({ markdown }: MarkdownComponentP
 
 export function collectObscuredPointers(
   surface: SurfaceModel<ReactCatalogComponent>,
+  includeDynamicArrayPointers = false,
 ): Set<string> | null {
   const pointers = new Set<string>()
   const kvPointers = new Set<string>()
@@ -177,7 +178,15 @@ export function collectObscuredPointers(
     if (kvPointers.size > 0) {
       const rootData = surface.dataModel.get('/')
       if (rootData !== undefined) {
-        collectKvSecretsForDataModelUpdate('/', rootData, kvPointers, pointers)
+        collectKvSecretsForDataModelUpdate(
+          '/',
+          rootData,
+          kvPointers,
+          pointers,
+          undefined,
+          undefined,
+          includeDynamicArrayPointers,
+        )
       }
     }
   } catch (err) {
@@ -222,18 +231,22 @@ function scrubSanitizedTree(
 export function readSanitizedDataModels(
   processor: MessageProcessor<ReactCatalogComponent>,
   visibleSurfaceIds?: ReadonlySet<string>,
+  seedBlockedExact?: ReadonlySet<string>,
+  seedBlockedSubstrings?: ReadonlySet<string>,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const surface of processor.getSurfaces().values()) {
     if (visibleSurfaceIds !== undefined && !visibleSurfaceIds.has(surface.id)) continue
     if (isDangerousObjectKey(surface.id)) continue
-    const obscured = collectObscuredPointers(surface)
+    const obscured = collectObscuredPointers(surface, true)
     if (obscured === null) continue
     const raw = surface.dataModel.get('/')
     let cleaned = sanitizeDataModel(raw, obscured)
     const { blockedExact, blockedSubstrings, failed } = collectBlockedSecretValues(
       surface,
       obscured,
+      seedBlockedExact,
+      seedBlockedSubstrings,
     )
     if (failed) continue
     if (blockedExact.size > 0 || blockedSubstrings.size > 0) {
@@ -258,13 +271,15 @@ export function readSanitizedDataModels(
 function collectBlockedSecretValues(
   surface: SurfaceModel<ReactCatalogComponent>,
   obscuredPointers: ReadonlySet<string>,
+  seedExact?: ReadonlySet<string>,
+  seedSubstrings?: ReadonlySet<string>,
 ): {
   readonly blockedExact: Set<string>
   readonly blockedSubstrings: Set<string>
   readonly failed: boolean
 } {
-  const blockedExact = new Set<string>()
-  const blockedSubstrings = new Set<string>()
+  const blockedExact = new Set<string>(seedExact)
+  const blockedSubstrings = new Set<string>(seedSubstrings)
   for (const pointer of obscuredPointers) {
     if (!pointer.trim().startsWith('/')) continue
     try {
@@ -399,10 +414,17 @@ interface SurfaceRedactionState {
 
 function resolveSurfaceRedactionState(
   surface: SurfaceModel<ReactCatalogComponent>,
+  seedExact?: ReadonlySet<string>,
+  seedSubstrings?: ReadonlySet<string>,
 ): SurfaceRedactionState | null {
-  const obscured = collectObscuredPointers(surface)
+  const obscured = collectObscuredPointers(surface, true)
   if (obscured === null) return null
-  const { blockedExact, blockedSubstrings, failed } = collectBlockedSecretValues(surface, obscured)
+  const { blockedExact, blockedSubstrings, failed } = collectBlockedSecretValues(
+    surface,
+    obscured,
+    seedExact,
+    seedSubstrings,
+  )
   if (failed) return null
   return { obscured, blockedExact, blockedSubstrings }
 }
@@ -489,6 +511,8 @@ export function sanitizeActionContextForSurface(
 export function sanitizeActionPayloadForSurface(
   surface: SurfaceModel<ReactCatalogComponent> | undefined,
   action: ActionPayload,
+  seedExact?: ReadonlySet<string>,
+  seedSubstrings?: ReadonlySet<string>,
 ): ActionPayload {
   if (surface === undefined) {
     const enriched = enrichActionWithSelection({ ...action, context: {} })
@@ -498,7 +522,7 @@ export function sanitizeActionPayloadForSurface(
       ...(enriched.userMessage !== undefined ? { userMessage: undefined } : {}),
     }
   }
-  const state = resolveSurfaceRedactionState(surface)
+  const state = resolveSurfaceRedactionState(surface, seedExact, seedSubstrings)
   if (state === null) {
     const enriched = enrichActionWithSelection({ ...action, context: {} })
     return {
@@ -697,6 +721,66 @@ export class SurfaceSessionStore {
     { surfaceId: string; timer: ReturnType<typeof setTimeout>; flush: () => void }
   >()
   private readonly lastDraftWriteAt = new Map<string, number>()
+  private readonly seedSecretExact = new Set<string>()
+  private readonly seedSecretSubstrings = new Set<string>()
+  private readonly prevLiveSecretsBySurface = new Map<
+    string,
+    { readonly exact: Set<string>; readonly substrings: Set<string> }
+  >()
+
+  private addBoundedSecret(target: Set<string>, value: string): void {
+    if (target.size >= 256) return
+    target.add(value)
+  }
+
+  private isStrictPrefixOfAny(candidate: string, currentSet: ReadonlySet<string>): boolean {
+    for (const next of currentSet) {
+      if (next.length > candidate.length && next.startsWith(candidate)) return true
+    }
+    return false
+  }
+
+  private trackLiveSurfaceSecrets(
+    surface: SurfaceModel<ReactCatalogComponent>,
+    seedInitial: boolean,
+  ): void {
+    const obscured = collectObscuredPointers(surface, true)
+    if (obscured === null) return
+    const { blockedExact, blockedSubstrings } = collectBlockedSecretValues(surface, obscured)
+    if (seedInitial) {
+      for (const s of blockedExact) this.addBoundedSecret(this.seedSecretExact, s)
+      for (const s of blockedSubstrings) this.addBoundedSecret(this.seedSecretSubstrings, s)
+    } else {
+      const prev = this.prevLiveSecretsBySurface.get(surface.id)
+      if (prev !== undefined) {
+        for (const s of prev.exact) {
+          if (!blockedExact.has(s) && !this.isStrictPrefixOfAny(s, blockedExact)) {
+            this.addBoundedSecret(this.seedSecretExact, s)
+          }
+        }
+        for (const s of prev.substrings) {
+          if (!blockedSubstrings.has(s) && !this.isStrictPrefixOfAny(s, blockedSubstrings)) {
+            this.addBoundedSecret(this.seedSecretSubstrings, s)
+          }
+        }
+      }
+    }
+    this.prevLiveSecretsBySurface.set(surface.id, {
+      exact: blockedExact,
+      substrings: blockedSubstrings,
+    })
+  }
+
+  private recordLiveSurfaceSecrets(): void {
+    const activeIds = new Set<string>()
+    for (const surface of this.processor.getSurfaces().values()) {
+      activeIds.add(surface.id)
+      this.trackLiveSurfaceSecrets(surface, true)
+    }
+    for (const id of [...this.prevLiveSecretsBySurface.keys()]) {
+      if (!activeIds.has(id)) this.prevLiveSecretsBySurface.delete(id)
+    }
+  }
 
   constructor() {
     this.processor = new MessageProcessor<ReactCatalogComponent>(
@@ -722,9 +806,19 @@ export class SurfaceSessionStore {
         this.lastActionAt = now
         this.actionInFlight = true
 
-        const dataModels = readSanitizedDataModels(this.processor, this.visibleSurfaceIds)
+        const dataModels = readSanitizedDataModels(
+          this.processor,
+          this.visibleSurfaceIds,
+          this.seedSecretExact,
+          this.seedSecretSubstrings,
+        )
         const targetSurface = this.processor.getSurfaces().get(action.surfaceId)
-        const cleanAction = sanitizeActionPayloadForSurface(targetSurface, action)
+        const cleanAction = sanitizeActionPayloadForSurface(
+          targetSurface,
+          action,
+          this.seedSecretExact,
+          this.seedSecretSubstrings,
+        )
         try {
           const result = await handler(
             formatActionMessage(cleanAction, dataModels),
@@ -821,7 +915,7 @@ export class SurfaceSessionStore {
         return
       }
       this.lastDraftWriteAt.set(key, Date.now())
-      const obscured = collectObscuredPointers(surface)
+      const obscured = collectObscuredPointers(surface, true)
       if (obscured === null) return
       saveSurfaceDraft(sid, surface.id, fp, rootVal, obscured)
     }
@@ -885,6 +979,7 @@ export class SurfaceSessionStore {
         ) {
           return
         }
+        this.trackLiveSurfaceSecrets(surface, false)
         const sid = this.sessionId
         const fp = this.fingerprint
         if (!sid || !fp || typeof rootVal !== 'object' || rootVal === null) return
@@ -947,6 +1042,10 @@ export class SurfaceSessionStore {
         this.cancelPendingDraftWrites(roId)
       }
     }
+    if (switchingSession) {
+      this.seedSecretExact.clear()
+      this.seedSecretSubstrings.clear()
+    }
     this.streaming = options.streaming
     this.readOnly = options.readOnly
     this.readOnlySurfaceIds = options.readOnlySurfaceIds
@@ -1003,6 +1102,7 @@ export class SurfaceSessionStore {
               this._generation += 1
             }
             this.processor.processMessagesWithErrors(slice as unknown as ProcessableMessage[])
+            this.recordLiveSurfaceSecrets()
             if (
               deletedInSlice.size > 0 &&
               !options.skipDraftIo &&
@@ -1053,7 +1153,7 @@ export class SurfaceSessionStore {
           const draft = loadSurfaceDraft(options.sessionId, surface.id, options.fingerprint)
           if (draft !== null && typeof draft === 'object' && !Array.isArray(draft)) {
             try {
-              const obscured = collectObscuredPointers(surface)
+              const obscured = collectObscuredPointers(surface, false)
               if (obscured === null) continue
               const safeDraft = sanitizeDataModel(draft, obscured)
               if (Object.keys(safeDraft).length === 0) continue
@@ -1190,25 +1290,6 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
   const stackRef = useRef<HTMLDivElement | null>(null)
   useStreamingHeightStabilizer(stackRef, Boolean(streaming))
 
-  const setStackInertRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      stackRef.current = node
-      if (node !== null) {
-        ;(node as HTMLDivElement & { inert?: boolean }).inert = Boolean(readOnly)
-      }
-    },
-    [readOnly],
-  )
-
-  const setSubSurfaceInertRef = useCallback(
-    (inert: boolean) => (node: HTMLDivElement | null) => {
-      if (node !== null) {
-        ;(node as HTMLDivElement & { inert?: boolean }).inert = inert
-      }
-    },
-    [],
-  )
-
   const msg = useRuntimeMessages()
   const themeClass = dark ? 'a2ui-dark' : 'a2ui-light'
   const cardClasses = [
@@ -1289,7 +1370,7 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
               >
                 <MarkdownComponentContext.Provider value={HostMarkdown}>
                   <div
-                    ref={setStackInertRef}
+                    ref={stackRef}
                     className={`${css.surfaceStack}${readOnly ? ` ${css.surfaceStackReadOnly}` : ''}`}
                   >
                     {shown.length === 0 ? (
@@ -1330,7 +1411,6 @@ export const SurfaceGroupView = memo(function SurfaceGroupView({
                           >
                             <FileOpenContext.Provider value={effectiveOpener}>
                               <div
-                                ref={setSubSurfaceInertRef(partialReadOnly)}
                                 className={itemClasses || undefined}
                                 data-surface-id={surface.id}
                                 data-surface-readonly={partialReadOnly ? 'true' : undefined}

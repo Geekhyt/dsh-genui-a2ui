@@ -18,7 +18,7 @@ import {
   useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { usePortalPopover } from '../dom-hooks.ts'
+import { isImeComposingEvent, usePortalPopover } from '../dom-hooks.ts'
 import { isSafeStaticSvgImage } from '../mermaid-safe.ts'
 import { ErrorBoundary } from '../runtime/ErrorBoundary.tsx'
 import css from './Catalog.module.css'
@@ -471,7 +471,7 @@ function moveRovingFocus(
   allowHorizontal: boolean,
   onSelectIndex?: (index: number) => void,
 ): void {
-  if (!container) return
+  if (!container || isImeComposingEvent(e)) return
   const k = e.key
   if (
     !allowHorizontal &&
