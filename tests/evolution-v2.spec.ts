@@ -315,7 +315,7 @@ describe('Evolution v2: Mermaid Sanitizer, Official sidebarRight File Opener & H
     expect(fileAddressFor('sess-1', 'C:\\workspace\\repo', 'src\\index.ts')).toBe(
       'dsh-resource://file/session/sess-1/C:/workspace/repo/src/index.ts',
     )
-    expect(fileAddressFor('sess-1', '/srv/app', 'src/main.ts', 'ssh-dev' as never)).toBe(
+    expect(fileAddressFor('sess-1', '/srv/app', 'src/main.ts', 'ssh-dev')).toBe(
       'dsh-resource://file/session/sess-1//srv/app/src/main.ts?host=ssh-dev',
     )
     expect(fileAddressFor('sess-1', '/workspace/repo', '/etc/hosts')).toBe(
@@ -353,16 +353,26 @@ describe('Evolution v2: Mermaid Sanitizer, Official sidebarRight File Opener & H
       },
       sessions: {
         list: {
-          getSnapshot: () => ({ byId: { 'sess-live': { cwd: '/workspace/dsh-genui-a2ui' } } }),
+          getSnapshot: () => ({
+            byId: {
+              'sess-live': { cwd: '/workspace/dsh-genui-a2ui' },
+              'sess-bad-host': { cwd: '/workspace/dsh-genui-a2ui' },
+              'sess-unc': { cwd: '\\\\server\\share\\repo' },
+            },
+          }),
         },
         binding: (sid: string) => ({
           session: {
             projections: {
               faceOf: (name: string) => ({
                 getSnapshot: () =>
-                  sid === 'sess-remote' && name === 'workingDirectoryHost'
-                    ? { id: 'ssh-dev', cwd: '/srv/app' }
-                    : undefined,
+                  name !== 'workingDirectoryHost'
+                    ? undefined
+                    : sid === 'sess-remote'
+                      ? { id: 'ssh-dev', cwd: '/srv/app' }
+                      : sid === 'sess-bad-host'
+                        ? { id: 'ssh-dev', cwd: '' }
+                        : undefined,
               }),
             },
           },
@@ -417,9 +427,19 @@ describe('Evolution v2: Mermaid Sanitizer, Official sidebarRight File Opener & H
     noCwdInjected.openWorkspaceFile!('src/index.ts')
     expect(openedCalls).toEqual([])
 
+    openedCalls.length = 0
+    const badHostInjected = registeredTurnTailInject!('sess-bad-host')
+    badHostInjected.openWorkspaceFile!('src/index.ts')
+    expect(openedCalls).toEqual([])
+
+    openedCalls.length = 0
+    const uncInjected = registeredTurnTailInject!('sess-unc')
+    uncInjected.openWorkspaceFile!('src/index.ts')
+    expect(openedCalls).toEqual([])
+
     const sessions = new SurfaceSessions(createGenerator())
-    const renderTool = createRenderTool(sessions) as { host?: string }
-    const askTool = createAskTool(sessions, new PendingAskRegistry()) as { host?: string }
+    const renderTool = createRenderTool(sessions)
+    const askTool = createAskTool(sessions, new PendingAskRegistry())
     expect(renderTool.host).toBe('independent')
     expect(askTool.host).toBe('independent')
 

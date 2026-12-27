@@ -17,6 +17,7 @@ import { getLoadedRuntimeChunk } from './chunk-loader.ts'
 import { A2uiDockView } from './shell/DockView.tsx'
 import {
   fileAddressFor,
+  isAbsoluteWorkspacePath,
   isPathWithinWorkspace,
   parseFileTarget,
   resolveSessionPath,
@@ -78,11 +79,19 @@ interface SessionCommandResult {
   }
 }
 
+interface WorkingDirectoryHostSnapshot {
+  readonly id?: string | null | undefined
+  readonly cwd?: string | null | undefined
+}
+
 interface SessionBindingLike {
   readonly session?: {
     command?(line: string): Promise<SessionCommandResult>
+    workingDirectory?(): string | undefined
     readonly projections?: {
-      faceOf?(name: 'workingDirectory'): { getSnapshot?(): string | null | undefined } | undefined
+      faceOf?(
+        name: 'workingDirectory' | 'workingDirectoryHost',
+      ): { getSnapshot?(): string | WorkingDirectoryHostSnapshot | null | undefined } | undefined
     }
   }
 }
@@ -92,7 +101,15 @@ interface SessionsService {
   scope?(sessionId: string): { get?(name: string): unknown } | undefined
   readonly list?: {
     getSnapshot?():
-      | { readonly byId?: Record<string, { readonly cwd?: string | undefined }> }
+      | {
+          readonly byId?: Record<
+            string,
+            {
+              readonly cwd?: string | undefined
+              readonly projectionValues?: { readonly workingDirectory?: unknown }
+            }
+          >
+        }
       | undefined
   }
 }
@@ -170,6 +187,38 @@ async function executeSessionCommand(
   return res.ok === true || res.value?.matched === true || res.value?.result?.kind === 'success'
 }
 
+function nonEmptyDir(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined
+}
+
+function isUncWorkspacePath(value: string): boolean {
+  return value.replace(/\\/g, '/').startsWith('//')
+}
+
+type ParsedExecHost =
+  | { readonly kind: 'local' }
+  | { readonly kind: 'remote'; readonly id: string; readonly cwd: string }
+  | { readonly kind: 'invalid' }
+
+function readExecHostSnapshot(raw: unknown): ParsedExecHost {
+  if (raw === null || raw === undefined) return { kind: 'local' }
+  if (typeof raw !== 'object') return { kind: 'invalid' }
+  const rec = raw as { readonly id?: unknown; readonly cwd?: unknown }
+  const id = typeof rec.id === 'string' ? rec.id : ''
+  const cwd = nonEmptyDir(rec.cwd)
+  if (
+    id.length === 0 ||
+    id.trim() === '' ||
+    /[\u0000-\u001f\u007f]/.test(id) ||
+    cwd === undefined ||
+    isUncWorkspacePath(cwd) ||
+    !isAbsoluteWorkspacePath(cwd)
+  ) {
+    return { kind: 'invalid' }
+  }
+  return { kind: 'remote', id, cwd }
+}
+
 function createFileOpener(
   host: ClientHostContext,
   getSidebarRight: () => SidebarRightService | undefined,
@@ -181,16 +230,38 @@ function createFileOpener(
     if (target === null) return
     const sr = getSidebarRight()
     if (sr === undefined) return
-    const cwd = host.sessions.list?.getSnapshot?.()?.byId?.[sessionId]?.cwd
+    const listEntry = host.sessions.list?.getSnapshot?.()?.byId?.[sessionId]
+    const listCwd = nonEmptyDir(listEntry?.cwd)
+    const listProjectedDir = nonEmptyDir(listEntry?.projectionValues?.workingDirectory)
+    const session = host.sessions.binding?.(sessionId)?.session
+    const execHost = readExecHostSnapshot(
+      session?.projections?.faceOf?.('workingDirectoryHost')?.getSnapshot?.(),
+    )
+    if (execHost.kind === 'invalid') return
+    const projectedWorkingDir = nonEmptyDir(
+      session?.projections?.faceOf?.('workingDirectory')?.getSnapshot?.(),
+    )
+    const sessionWorkingDir = nonEmptyDir(session?.workingDirectory?.())
     const workingDir =
-      host.sessions
-        .binding?.(sessionId)
-        ?.session?.projections?.faceOf?.('workingDirectory')
-        ?.getSnapshot?.() ?? undefined
-    const workspaceRoot = cwd && cwd.trim() !== '' ? cwd : workingDir
+      execHost.kind === 'remote'
+        ? execHost.cwd
+        : (projectedWorkingDir ?? sessionWorkingDir ?? listProjectedDir ?? listCwd)
+    const workspaceRoot = execHost.kind === 'remote' ? execHost.cwd : (listCwd ?? workingDir)
+    if (
+      (workingDir !== undefined && isUncWorkspacePath(workingDir)) ||
+      (workspaceRoot !== undefined && isUncWorkspacePath(workspaceRoot))
+    ) {
+      return
+    }
     const resolvedPath = resolveSessionPath(workingDir, target.path)
-    if (!isPathWithinWorkspace(resolvedPath, workspaceRoot)) return
-    const address = fileAddressFor(sessionId, workspaceRoot, resolvedPath)
+    if (
+      !isAbsoluteWorkspacePath(resolvedPath) ||
+      !isPathWithinWorkspace(resolvedPath, workspaceRoot)
+    ) {
+      return
+    }
+    const hostId = execHost.kind === 'remote' ? execHost.id : undefined
+    const address = fileAddressFor(sessionId, workspaceRoot, resolvedPath, hostId)
     const opts = target.line !== undefined ? { params: { line: target.line } } : undefined
     const tryFallback = () => {
       try {
