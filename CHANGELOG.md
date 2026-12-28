@@ -2,6 +2,22 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.21] - 2026-12-28
+
+### Fixed
+- **DeepSeek Harness `0.4.0` Workspace File Preview & Remote Host Routing (`src/client/file-opener.tsx`, `src/client/index.ts`, `src/client/shell/ToolView.tsx`, `src/client/shell/TurnTailView.tsx`)**:
+  - Updated `fileAddressFor()` and `sessionFileAddress()` to emit absolute workspace paths in `dsh-resource://file/session/<sessionId>/<absolutePath>` (matching DeepSeek Harness `0.4.0`'s strict absolute-path validation instead of stripping `cwd`), resolving `gateway/bad-request` (`读取失败：path must be an absolute path`) when clicking file links across `AskDock` (`DiffView`), `TurnTail` (`FileTree`, `LogViewer`, `Code`), and `ToolView`.
+  - Added `ParsedExecHost` boundary parsing (`local` / `remote` / `invalid`) for `workingDirectoryHost` (supporting `workingDirectory` projections, `session.workingDirectory?.()`, and `sessions.list` metadata), propagating `?host=<encodeURIComponent(hostId)>` for remote execution hosts and failing closed on malformed `workingDirectoryHost`, UNC roots, non-absolute resolved paths, or paths escaping `workspaceRoot` (`isPathWithinWorkspace`).
+  - Added shared `createEffectiveFileOpener(openFile, openWorkspaceFile)` across both `ToolView` and `TurnTailView` so safe workspace-relative paths delegate to DSH `0.4.0`'s native `openFile` when available while absolute paths route through validated `openWorkspaceFile`.
+- **Host-Independent Tool Execution Mode (`src/host/render-tool.ts`, `src/host/ask-tool.ts`)**:
+  - Declared `host: 'independent'` on `a2ui_render` and `a2ui_ask` so DeepSeek Harness `0.4.0` remote-host sessions execute A2UI compilation and HITL prompts locally without unnecessary remote dispatch.
+
+### Changed
+- **Live Sidebar Preview E2E & Regression Coverage (`scripts/qa-e2e-bot.mjs`, `tests/evolution-v2.spec.ts`, `tests/interactive-dom-convergence.dom.spec.tsx`)**:
+  - Added `verifySidebarFilePreview()` to `scripts/qa-e2e-bot.mjs` verifying both `AskDock` (`showcase-4`, `src/client/chunk-loader.ts`) and `TurnTail` (`showcase-2`, `src/index.ts:261`) open in the right sidebar with absolute resource URLs, zero `[data-textpreview-failed]` states, and rendered CodeMirror source text.
+  - Added 11 unit and DOM regression tests covering absolute `dsh-resource://` addressing, `?host=` propagation, fail-closed host/boundary rejection, `TurnTailView` `openFile` preference, and `host: 'independent'` tool declarations.
+  - Verified full automated, formal & live release gate against DeepSeek Harness `0.4.0-rc.1`: **54 suites / 343 tests**, **40/40** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs, **6/6** bundle budgets (`lib/index.js = 865.68 kB / 236.65 kB gzip`, `lib/client.js = 80.98 kB / 23.42 kB gzip`), `check:mermaid`, `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api` (97 host contracts), live `qa:e2e` (**28/28**), live `qa:visual` (**10/10** Dark & Light), and live Before-vs-After visual verification across `AskDock`, `FileTree`, `LogViewer`, `Executive Dashboard`, `Persistent Dock`, `Sticky ProTable`, and `1024px` narrow desktop (`0` console/page errors).
+
 ## [0.5.20] - 2026-12-21
 
 ### Fixed
