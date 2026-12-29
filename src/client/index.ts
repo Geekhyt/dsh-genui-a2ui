@@ -32,6 +32,7 @@ import {
 } from './persistence.ts'
 import type { SurfaceActionCallback } from './runtime/SurfaceView.tsx'
 import { mountPluginCssSheets, unmountPluginCssSheets } from './style-lifecycle.ts'
+import { A2uiPluginSettings } from './shell/PluginSettings.tsx'
 import { A2uiTierControl } from './shell/TierControl.tsx'
 import { A2uiToolView, type ChatExternalStore } from './shell/ToolView.tsx'
 import { A2uiTurnTailView } from './shell/TurnTailView.tsx'
@@ -487,5 +488,16 @@ export function apply(ctx: Context, config: ClientConfig = {}): void {
         ),
       ),
     'dsh-genui-a2ui: tier control',
+  )
+
+  ctx.effect(
+    () =>
+      slots.inject('plugins.bundle.config', () =>
+        slots.register(
+          { name: 'plugins.bundle.config', key: 'dsh-genui-a2ui' },
+          A2uiPluginSettings,
+        ),
+      ),
+    'dsh-genui-a2ui: plugin settings',
   )
 }

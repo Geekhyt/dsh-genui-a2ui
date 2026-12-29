@@ -60,6 +60,11 @@ export const HOST_MESSAGES: Record<UiLocale, HostUiMessages> = {
 export interface ShellUiMessages {
   readonly toggleOnTooltip: string
   readonly toggleOffTooltip: string
+  readonly settingsComposerToggleTitle: string
+  readonly settingsComposerToggleDesc: string
+  readonly settingsComposerToggleFull: string
+  readonly settingsComposerToggleIcon: string
+  readonly settingsComposerToggleHidden: string
   readonly interrupted: string
   readonly validationRetry: string
   readonly inspectCall: string
@@ -104,6 +109,12 @@ export const SHELL_MESSAGES: Record<UiLocale, ShellUiMessages> = {
   zh: {
     toggleOnTooltip: 'A2UI 生成式界面：已开启（点击关闭）',
     toggleOffTooltip: 'A2UI 生成式界面：已关闭（点击开启）',
+    settingsComposerToggleTitle: '输入框开关按钮',
+    settingsComposerToggleDesc:
+      '控制输入框下方 A2UI 开关按钮的显示方式；隐藏后仍可通过 /a2ui 随时切换。',
+    settingsComposerToggleFull: '完整按钮',
+    settingsComposerToggleIcon: '仅图标',
+    settingsComposerToggleHidden: '隐藏',
     interrupted: '已中断',
     validationRetry: '校验未通过（重试中）',
     inspectCall: '查看调用详情',
@@ -146,6 +157,12 @@ export const SHELL_MESSAGES: Record<UiLocale, ShellUiMessages> = {
   en: {
     toggleOnTooltip: 'A2UI Generative UI: On (click to turn off)',
     toggleOffTooltip: 'A2UI Generative UI: Off (click to turn on)',
+    settingsComposerToggleTitle: 'Composer toggle button',
+    settingsComposerToggleDesc:
+      'Choose how the A2UI toggle button appears below the input; use /a2ui anytime when hidden.',
+    settingsComposerToggleFull: 'Full',
+    settingsComposerToggleIcon: 'Icon only',
+    settingsComposerToggleHidden: 'Hidden',
     interrupted: 'Interrupted',
     validationRetry: 'Validation failed (retrying)',
     inspectCall: 'View call details',
