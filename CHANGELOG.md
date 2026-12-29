@@ -2,6 +2,20 @@
 
 All notable changes to `dsh-genui-a2ui` are documented in this file.
 
+## [0.5.22] - 2026-12-29
+
+### Added
+- **Composer Toggle Display Mode Setting (`src/client/persistence.ts`, `src/client/shell/PluginSettings.tsx`, `src/client/shell/PluginSettings.module.css`, `src/client/shell/TierControl.tsx`, `src/client/shell/TierControl.module.css`, `src/client/index.ts`, `src/shared/i18n.ts`, `package.json`, `#35`)**:
+  - Added a three-mode `ComposerToggleDisplay` setting (`full`, `icon`, `hidden`, default `full`) persisted under `localStorage` key `dsh-a2ui:composer-toggle:v1` with schema validation, corrupt-value eviction, subscriber notifications, and test reset support (`parseComposerToggleDisplay`, `getComposerToggleDisplay`, `setComposerToggleDisplay`, `subscribeComposerToggleDisplay`).
+  - Registered `A2uiPluginSettings` into DeepSeek Harness's native `plugins.bundle.config` slot (with `@deepseek-ai/dsh-client-ui-plugin-manager` added to `dsh.client.inject` and `scripts/check-host-api.mjs`), delegating to `HostPrimitives.SegmentedControl` when present with an accessible `role="radiogroup"` fallback, bilingual (`zh` and `en`) copy, and `@container (max-width: 440px)` narrow-viewport stacking without horizontal overflow.
+  - Updated `A2uiTierControl` to render the full `70×28px` pill in `full` mode, a `28×28px` icon-only toggle with full `aria-label` and tooltip in `icon` mode, and zero composer button DOM in `hidden` mode while keeping session command-watermark reconciliation and blank-session `/a2ui` Toast feedback mounted.
+
+### Changed
+- **Cold-Boot Shell Bundle Separation & Verification (`src/shared/i18n.ts`, `src/client/action-protocol.ts`, `src/client/ui/primitives.tsx`, `tests/composer-toggle-settings.dom.spec.tsx`)**:
+  - Moved runtime-only copy strings from `SHELL_MESSAGES` to `RUNTIME_MESSAGES` and annotated top-level `DEFAULT_JSON_TREE_LABELS`, `DEFAULT_MARKDOWN_LABELS`, `FallbackInput`, and `DshInput` initializers with `/* @__PURE__ */` so `lib/client.js` stays inside the untouched `85,000 B` raw and `24,000 B` gzip cold-boot budget.
+  - Added 4 DOM behavior tests in `tests/composer-toggle-settings.dom.spec.tsx` covering storage persistence, corrupt-value eviction, `full`, `icon`, and `hidden` rendering, hidden-mode `/a2ui` Toast and reconciliation, bilingual live clicks, and native `HostPrimitives.SegmentedControl` delegation.
+  - Verified full automated, formal, and live release gate against DeepSeek Harness `0.4.0-rc.1`: **55 suites / 347 tests**, **40/40** architectural invariants, **0** comments, **4/4** strict TLA+ formal specs, **6/6** bundle budgets (`lib/index.js = 865.68 kB / 236.65 kB gzip`, `lib/client.js = 83.81 kB / 23.92 kB gzip`), `check:mermaid`, `eval:check` (`31/31`, `64/64` components, `100%` routing), `check:host-api`, and live DeepSeek Harness Web verification across desktop (`1360×900`) and mobile (`390×844`) in Dark and Light themes (`0` console and page errors).
+
 ## [0.5.21] - 2026-12-28
 
 ### Fixed
