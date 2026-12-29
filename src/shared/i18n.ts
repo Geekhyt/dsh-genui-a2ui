@@ -98,27 +98,6 @@ export interface ShellUiMessages {
   readonly chipShowPayload: string
   readonly chipParamsHeading: string
   readonly chipStateHeading: string
-  readonly actionViewFile: (target: string) => string
-  readonly actionDrillDown: (head: string, val?: string) => string
-  readonly actionUserNotePrefix: string
-  readonly actionParamsPrefix: string
-  readonly actionDataModelPrefix: string
-  readonly actionTrailingPrompt: string
-  readonly copy: string
-  readonly copied: string
-  readonly copyFailed: string
-  readonly copyValue: string
-  readonly copyJson: string
-  readonly copyPath: string
-  readonly copyPrettyJson: string
-  readonly copyCompactJson: string
-  readonly collapseNode: string
-  readonly expandNode: string
-  readonly moreCopyOptions: (action: string) => string
-  readonly codeLabel: string
-  readonly wrapLabel: string
-  readonly unwrapLabel: string
-  readonly footnotes: string
 }
 
 export const SHELL_MESSAGES: Record<UiLocale, ShellUiMessages> = {
@@ -163,28 +142,6 @@ export const SHELL_MESSAGES: Record<UiLocale, ShellUiMessages> = {
     chipShowPayload: '查看提交数据',
     chipParamsHeading: '动作参数：',
     chipStateHeading: '界面状态：',
-    actionViewFile: (target) => `查看文件：${target}`,
-    actionDrillDown: (head, val) => (val ? `下钻查看：${head} (${val})` : `下钻查看：${head}`),
-    actionUserNotePrefix: '用户说明：',
-    actionParamsPrefix: '动作参数：',
-    actionDataModelPrefix: '当前数据模型：',
-    actionTrailingPrompt:
-      '请根据上述交互结果继续处理；如需更新界面，请调用 a2ui_render（对已有 surface 可使用 update=true）。',
-    copy: '复制',
-    copied: '已复制',
-    copyFailed: '复制失败',
-    copyValue: '复制值',
-    copyJson: '复制 JSON',
-    copyPath: '复制路径',
-    copyPrettyJson: '复制格式化 JSON',
-    copyCompactJson: '复制紧凑 JSON',
-    collapseNode: '折叠节点',
-    expandNode: '展开节点',
-    moreCopyOptions: (action) => `${action}（更多选项）`,
-    codeLabel: '代码',
-    wrapLabel: '自动换行',
-    unwrapLabel: '取消换行',
-    footnotes: '脚注',
   },
   en: {
     toggleOnTooltip: 'A2UI Generative UI: On (click to turn off)',
@@ -227,28 +184,6 @@ export const SHELL_MESSAGES: Record<UiLocale, ShellUiMessages> = {
     chipShowPayload: 'View payload',
     chipParamsHeading: 'Action params:',
     chipStateHeading: 'Surface state:',
-    actionViewFile: (target) => `View file: ${target}`,
-    actionDrillDown: (head, val) => (val ? `Drill down: ${head} (${val})` : `Drill down: ${head}`),
-    actionUserNotePrefix: 'User note: ',
-    actionParamsPrefix: 'Action params: ',
-    actionDataModelPrefix: 'Current data model: ',
-    actionTrailingPrompt:
-      'Please continue based on the interaction above; to update the UI, call a2ui_render (use update=true for an existing surface).',
-    copy: 'Copy',
-    copied: 'Copied',
-    copyFailed: 'Copy failed',
-    copyValue: 'Copy value',
-    copyJson: 'Copy JSON',
-    copyPath: 'Copy path',
-    copyPrettyJson: 'Copy formatted JSON',
-    copyCompactJson: 'Copy compact JSON',
-    collapseNode: 'Collapse node',
-    expandNode: 'Expand node',
-    moreCopyOptions: (action) => `${action} (more options)`,
-    codeLabel: 'Code',
-    wrapLabel: 'Wrap lines',
-    unwrapLabel: 'Unwrap lines',
-    footnotes: 'Footnotes',
   },
 }
 
@@ -278,6 +213,24 @@ export interface RuntimeUiMessages {
   readonly copyJson: string
   readonly copy: string
   readonly copied: string
+  readonly copyFailed: string
+  readonly copyValue: string
+  readonly copyPath: string
+  readonly copyPrettyJson: string
+  readonly copyCompactJson: string
+  readonly collapseNode: string
+  readonly expandNode: string
+  readonly moreCopyOptions: (action: string) => string
+  readonly codeLabel: string
+  readonly wrapLabel: string
+  readonly unwrapLabel: string
+  readonly footnotes: string
+  readonly actionViewFile: (target: string) => string
+  readonly actionDrillDown: (head: string, val?: string) => string
+  readonly actionUserNotePrefix: string
+  readonly actionParamsPrefix: string
+  readonly actionDataModelPrefix: string
+  readonly actionTrailingPrompt: string
   readonly fileTreeDefaultTitle: string
   readonly fileTreeCount: (count: number) => string
   readonly fileTreeEmpty: string
@@ -491,6 +444,25 @@ export const RUNTIME_MESSAGES: Record<UiLocale, RuntimeUiMessages> = {
     copyJson: '复制 JSON',
     copy: '复制',
     copied: '已复制',
+    copyFailed: '复制失败',
+    copyValue: '复制值',
+    copyPath: '复制路径',
+    copyPrettyJson: '复制格式化 JSON',
+    copyCompactJson: '复制紧凑 JSON',
+    collapseNode: '折叠节点',
+    expandNode: '展开节点',
+    moreCopyOptions: (action) => `${action}（更多选项）`,
+    codeLabel: '代码',
+    wrapLabel: '自动换行',
+    unwrapLabel: '取消换行',
+    footnotes: '脚注',
+    actionViewFile: (target) => `查看文件：${target}`,
+    actionDrillDown: (head, val) => (val ? `下钻查看：${head} (${val})` : `下钻查看：${head}`),
+    actionUserNotePrefix: '用户说明：',
+    actionParamsPrefix: '动作参数：',
+    actionDataModelPrefix: '当前数据模型：',
+    actionTrailingPrompt:
+      '请根据上述交互结果继续处理；如需更新界面，请调用 a2ui_render（对已有 surface 可使用 update=true）。',
     fileTreeDefaultTitle: '工作区文件',
     fileTreeCount: (count) => `${count} 个文件`,
     fileTreeEmpty: '（暂无文件条目）',
@@ -702,6 +674,25 @@ export const RUNTIME_MESSAGES: Record<UiLocale, RuntimeUiMessages> = {
     copyJson: 'Copy JSON',
     copy: 'Copy',
     copied: 'Copied',
+    copyFailed: 'Copy failed',
+    copyValue: 'Copy value',
+    copyPath: 'Copy path',
+    copyPrettyJson: 'Copy formatted JSON',
+    copyCompactJson: 'Copy compact JSON',
+    collapseNode: 'Collapse node',
+    expandNode: 'Expand node',
+    moreCopyOptions: (action) => `${action} (more options)`,
+    codeLabel: 'Code',
+    wrapLabel: 'Wrap lines',
+    unwrapLabel: 'Unwrap lines',
+    footnotes: 'Footnotes',
+    actionViewFile: (target) => `View file: ${target}`,
+    actionDrillDown: (head, val) => (val ? `Drill down: ${head} (${val})` : `Drill down: ${head}`),
+    actionUserNotePrefix: 'User note: ',
+    actionParamsPrefix: 'Action params: ',
+    actionDataModelPrefix: 'Current data model: ',
+    actionTrailingPrompt:
+      'Please continue based on the interaction above; to update the UI, call a2ui_render (use update=true for an existing surface).',
     fileTreeDefaultTitle: 'Workspace files',
     fileTreeCount: (count) => `${count} ${count === 1 ? 'file' : 'files'}`,
     fileTreeEmpty: '(No files)',
